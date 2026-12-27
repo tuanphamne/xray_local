@@ -677,8 +677,8 @@
             </h3>
             <ul class="space-y-2.5">
               <li><strong class="text-slate-900">1. Google Gemini (Khuyên dùng):</strong> Vào <span class="font-mono-code text-indigo-600">aistudio.google.com/apikey</span> → bấm <em>Create API Key</em>. Hỗ trợ tiếng Việt rất tốt và xử lý sách dài mượt mà.</li>
-              <li><strong class="text-slate-900">2. Groq Cloud:</strong> Vào <span class="font-mono-code text-indigo-600">console.groq.com/keys</span> → tạo key miễn phí, tốc độ phản hồi rất nhanh với Llama 3.3 70B.</li>
-              <li><strong class="text-slate-900">3. OpenRouter:</strong> Vào <span class="font-mono-code text-indigo-600">openrouter.ai/keys</span> → dùng các model có đuôi <code class="bg-slate-100 px-1 rounded">:free</code>.</li>
+              <li><strong class="text-slate-900">2. Groq Cloud:</strong> Vào <span class="font-mono-code text-indigo-600">console.groq.com/keys</span> → tạo key miễn phí, tốc độ rất nhanh với <code class="bg-slate-100 px-1 rounded">openai/gpt-oss-120b</code> hoặc <code class="bg-slate-100 px-1 rounded">qwen/qwen3.8-27b</code>.</li>
+              <li><strong class="text-slate-900">3. OpenRouter:</strong> Vào <span class="font-mono-code text-indigo-600">openrouter.ai/keys</span> → khuyên chọn <code class="bg-slate-100 px-1 rounded">openrouter/free</code> để tự định tuyến sang model miễn phí đang hoạt động.</li>
             </ul>
           </div>
 
@@ -746,16 +746,19 @@
       groq: {
         label: 'Groq Free',
         models: [
-          { id: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b-versatile (Khuyên dùng)' },
-          { id: 'llama-3.1-8b-instant', name: 'llama-3.1-8b-instant (Siêu nhanh)' }
+          { id: 'openai/gpt-oss-120b', name: 'openai/gpt-oss-120b (Mạnh nhất, ~500 tok/s)' },
+          { id: 'openai/gpt-oss-20b', name: 'openai/gpt-oss-20b (Nhẹ, siêu nhanh)' },
+          { id: 'qwen/qwen3.8-27b', name: 'qwen/qwen3.8-27b (131K context, hỗ trợ JSON)' },
+          { id: 'llama-3.1-8b-instant', name: 'llama-3.1-8b-instant (Dự phòng tốc độ cao)' }
         ]
       },
       openrouter: {
         label: 'OpenRouter Free',
         models: [
-          { id: 'google/gemma-3-27b-it:free', name: 'google/gemma-3-27b-it:free' },
-          { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'meta-llama/llama-3.3-70b-instruct:free' },
-          { id: 'deepseek/deepseek-r1:free', name: 'deepseek/deepseek-r1:free' }
+          { id: 'openrouter/free', name: 'openrouter/free (Tự động chọn model free đang mở)' },
+          { id: 'google/gemma-4-26b-a4b-it:free', name: 'google/gemma-4-26b-a4b-it:free (262K context)' },
+          { id: 'google/gemma-4-31b-it:free', name: 'google/gemma-4-31b-it:free (262K context)' },
+          { id: 'nvidia/nemotron-3.5-lightning:free', name: 'nvidia/nemotron-3.5-lightning:free (1M context)' }
         ]
       }
     };
