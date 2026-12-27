@@ -361,6 +361,10 @@
             <i data-lucide="file-code-2" class="w-3.5 h-3.5"></i>
             Tải xray_cache.lua
           </button>
+          <button id="btn-editor-dl-clipper" class="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-medium flex items-center gap-1.5 transition" title="Xuất file tương thích Knowledge Clipper & KnowledgeBase (SM-2)">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+            Tải Clipper / KB (.lua)
+          </button>
           <button id="btn-enrich-wiki-now" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 transition" title="Tra Wikipedia miễn phí, không tốn quota AI">
             <i data-lucide="globe" class="w-3.5 h-3.5"></i>
             Tra Wikipedia (0 quota)
@@ -496,9 +500,11 @@
           <!-- Subtab: Raw JSON/Lua -->
           <div id="subtab-raw" class="subtab-pane hidden space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+              <div class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg">
                 <button id="btn-raw-json" class="px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm">xray_cache.json</button>
                 <button id="btn-raw-lua" class="px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900">xray_cache.lua</button>
+                <button id="btn-raw-clipper-lua" class="px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900">Clipper/KB .lua</button>
+                <button id="btn-raw-clipper-md" class="px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900">Clipper/KB .md</button>
               </div>
               <button id="btn-copy-raw" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium flex items-center gap-1.5 transition">
                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
@@ -565,8 +571,18 @@
 
             <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
               <input id="gh-use-sdr" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>Lưu theo cấu trúc <code class="bg-slate-100 px-1 rounded">&lt;folder&gt;/&lt;ten-sach&gt;.sdr/xray_cache.json</code></span>
+              <span>Lưu X-Ray theo cấu trúc <code class="bg-slate-100 px-1 rounded">&lt;folder&gt;/&lt;ten-sach&gt;.sdr/xray_cache.json</code></span>
             </label>
+            <div class="pt-2 border-t border-slate-100 space-y-2">
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input id="gh-push-clipper" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                <span>Đồng thời push thẻ <strong>Knowledge Clipper &amp; KnowledgeBase</strong> (<code class="bg-slate-100 px-1 rounded">.lua</code> + <code class="bg-slate-100 px-1 rounded">.md</code>)</span>
+              </label>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-600 mb-1">Thư mục Knowledge Clipper trên repo</label>
+                <input id="gh-clipper-folder" type="text" value="knowledge_clipper" placeholder="knowledge_clipper" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+              </div>
+            </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 pt-2">
@@ -823,14 +839,21 @@
       })(),
       exhaustedProviders: new Set(),
       runProvider: null,
-      gh: Storage.get('xray_gh_config', {
-        token: '',
-        repo: '',
-        branch: 'main',
-        folder: 'xray_data',
-        format: 'both',
-        useSdr: true
-      }),
+      gh: (() => {
+        const g = Storage.get('xray_gh_config', {
+          token: '',
+          repo: '',
+          branch: 'main',
+          folder: 'settings/bookxray_sources',
+          format: 'both',
+          useSdr: true,
+          pushClipper: true,
+          clipperFolder: 'knowledge_clipper'
+        });
+        if (g.pushClipper === undefined) g.pushClipper = true;
+        if (!g.clipperFolder) g.clipperFolder = 'knowledge_clipper';
+        return g;
+      })(),
       pushHistory: Storage.get('xray_push_history', [])
     };
 
@@ -949,6 +972,150 @@
 
     function getJsonString() {
       return JSON.stringify(state.xray, null, 2);
+    }
+
+    // ---------- KNOWLEDGE CLIPPER & KNOWLEDGEBASE COMPATIBLE EXPORT ----------
+    function getClipperSlug(title) {
+      let safe = String(title || 'book_clips')
+        .replace(/[/\\:*?"<>|]/g, '_')
+        .replace(/\s+/g, '_')
+        .trim();
+      if (safe.length > 80) safe = safe.slice(0, 80);
+      return safe || 'book_clips';
+    }
+
+    function parsePageFromLoc(loc) {
+      const m = String(loc || '').match(/(\d+)/);
+      return m ? parseInt(m[1], 10) : 1;
+    }
+
+    function buildKnowledgeClipperData() {
+      const x = state.xray;
+      const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const baseTs = Math.floor(Date.now() / 1000);
+      const clips = [];
+      const terms = [];
+      let cid = 1;
+
+      const pushClip = (tag, context, quote, note, chapter, pageno) => {
+        const cleanQ = String(quote || '').replace(/\s+/g, ' ').trim();
+        if (!cleanQ) return;
+        clips.push({
+          id: `${baseTs}_${cid++}`,
+          tag,
+          context: context || '',
+          quote: cleanQ,
+          note: String(note || '').replace(/\s+/g, ' ').trim(),
+          pageno: pageno || parsePageFromLoc(chapter),
+          chapter: String(chapter || '').trim(),
+          date: nowStr
+        });
+      };
+
+      const pushTerm = (term, def, ttype, pageno) => {
+        const cleanT = String(term || '').trim();
+        if (!cleanT) return;
+        if (terms.some((item) => item.term.toLowerCase() === cleanT.toLowerCase())) return;
+        terms.push({
+          term: cleanT,
+          def: String(def || '').trim(),
+          ttype: ttype || 'Khái niệm',
+          pageno: pageno || 1
+        });
+      };
+
+      // Action items -> "Hành động ngay"
+      (x.action_items || []).forEach((ai) => {
+        const noteParts = [];
+        if (ai.priority) noteParts.push(`Ưu tiên: ${ai.priority}`);
+        if (ai.context) noteParts.push(ai.context);
+        if (ai.expected_outcome) noteParts.push(`Kỳ vọng: ${ai.expected_outcome}`);
+        pushClip('Hành động ngay', 'Công việc', ai.action, noteParts.join(' | '), '', 1);
+      });
+
+      // Business models -> "Quy trình / Checklist" clip + "Kỹ thuật" term
+      (x.business_models || []).forEach((bm) => {
+        const noteParts = [];
+        if (bm.when_to_use) noteParts.push(`Khi dùng: ${bm.when_to_use}`);
+        if (bm.example) noteParts.push(`Ví dụ: ${bm.example}`);
+        if (bm.external_info) noteParts.push(`[Mở rộng] ${bm.external_info}`);
+        pushClip('Quy trình / Checklist', 'Dự án', `${bm.name}: ${bm.structure || ''}`, noteParts.join(' | '), '', 1);
+        pushTerm(bm.name, `${bm.structure || ''}${bm.when_to_use ? ' — ' + bm.when_to_use : ''}`.trim(), 'Kỹ thuật', 1);
+      });
+
+      // Lessons -> "Ý tưởng / Insight"
+      (x.lessons || []).forEach((ls) => {
+        pushClip('Ý tưởng / Insight', 'Quản lý', `${ls.title}: ${ls.insight || ''}`, ls.application ? `Áp dụng: ${ls.application}` : '', ls.chapter || '', parsePageFromLoc(ls.chapter));
+      });
+
+      // Timeline -> "Tình huống thực tế"
+      (x.timeline || []).forEach((ev) => {
+        const note = ev.characters && ev.characters.length ? `Liên quan: ${ev.characters.join(', ')}` : '';
+        pushClip('Tình huống thực tế', 'Cá nhân', `${ev.title}: ${ev.summary || ''}`, note, ev.chapter || '', parsePageFromLoc(ev.chapter));
+      });
+
+      // Book summary & themes -> "Ý tưởng / Insight"
+      if (x.summary) {
+        pushClip('Ý tưởng / Insight', 'Quản lý', x.summary, (x.themes || []).length ? `Chủ đề: ${x.themes.join('; ')}` : '', 'Tổng quan', 1);
+      }
+
+      // Terms -> Sổ tay thuật ngữ
+      (x.terms || []).forEach((tm) => {
+        const defParts = [];
+        if (tm.definition) defParts.push(tm.definition);
+        if (tm.context) defParts.push(`(${tm.context})`);
+        if (tm.external_info) defParts.push(`[${tm.source_label || 'Wiki'}] ${tm.external_info}`);
+        pushTerm(tm.term, defParts.join(' '), 'Khái niệm', parsePageFromLoc(tm.context));
+      });
+
+      // Characters -> Sổ tay thuật ngữ (ttype = "Nhân vật")
+      (x.characters || []).forEach((c) => {
+        const defParts = [];
+        if (c.role) defParts.push(`[${c.role}]`);
+        if (c.description) defParts.push(c.description);
+        if (c.external_info) defParts.push(`[${c.source_label || 'Wiki'}] ${c.external_info}`);
+        pushTerm(c.name, defParts.join(' '), 'Nhân vật', parsePageFromLoc(c.chapter));
+      });
+
+      terms.sort((a, b) => a.term.toLowerCase().localeCompare(b.term.toLowerCase(), 'vi'));
+
+      return {
+        clips,
+        terms,
+        migrated_glossary: true
+      };
+    }
+
+    function getClipperLuaString() {
+      const data = buildKnowledgeClipperData();
+      return `-- Knowledge Clipper & KnowledgeBase (synced from X-Ray Local Builder)\nreturn ${toLua(data, 0)}\n`;
+    }
+
+    function getClipperMarkdownString() {
+      const title = state.xray.book_title || state.book.title || 'Sách hiện tại';
+      const data = buildKnowledgeClipperData();
+      const lines = [`# Knowledge Clipper: ${title}`, ''];
+      if (data.clips.length) {
+        lines.push(`## Nhãn & Hành Động (${data.clips.length})`, '');
+        data.clips.forEach((c) => {
+          const badge = `[${c.tag}${c.context ? ' | ' + c.context : ''}]`;
+          const loc = `${c.chapter ? c.chapter + ' · ' : ''}tr.${c.pageno || 1}`;
+          lines.push(`### ${badge} (${loc} · ${c.date || ''})`);
+          lines.push(`> ${c.quote}`);
+          if (c.note) lines.push(`- Hành động / Ghi chú: ${c.note}`);
+          lines.push('');
+        });
+      }
+      if (data.terms.length) {
+        lines.push(`## Sổ Tay Thuật Ngữ (${data.terms.length})`, '');
+        data.terms.forEach((t) => {
+          const typeStr = t.ttype ? ` \`[${t.ttype}]\`` : '';
+          const pStr = t.pageno ? ` *(tr.${t.pageno})*` : '';
+          lines.push(`- **${t.term}**${typeStr}${pStr}: ${t.def || '(Chưa có định nghĩa)'}`);
+        });
+        lines.push('');
+      }
+      return lines.join('\n');
     }
 
     function hasXrayData() {
@@ -2018,7 +2185,7 @@ ${chunks[i]}
         showToast('Chưa có dữ liệu X-Ray để push!', 'warning');
         return;
       }
-      const { token, repo, branch, folder, format, useSdr } = state.gh;
+      const { token, repo, branch, folder, format, useSdr, pushClipper, clipperFolder } = state.gh;
       if (!token.trim() || !repo.trim() || !repo.includes('/')) {
         showToast('Vui lòng nhập đầy đủ GitHub Token và repo (owner/repo).', 'warning');
         switchView('github');
@@ -2037,6 +2204,13 @@ ${chunks[i]}
       }
       if (format === 'lua' || format === 'both') {
         targets.push({ path: `${baseDir}/xray_cache.lua`, content: getLuaString() });
+      }
+      if (pushClipper) {
+        const cleanClipFolder = (clipperFolder || 'knowledge_clipper').replace(/^\/+|\/+$/g, '');
+        const clipSlug = getClipperSlug(state.xray.book_title || state.book.title || 'book');
+        const clipBase = cleanClipFolder ? `${cleanClipFolder}/${clipSlug}` : clipSlug;
+        targets.push({ path: `${clipBase}.lua`, content: getClipperLuaString() });
+        targets.push({ path: `${clipBase}.md`, content: getClipperMarkdownString() });
       }
 
       showToast(`Đang push ${targets.length} file lên ${repo}...`, 'info');
@@ -2091,16 +2265,20 @@ ${chunks[i]}
     function updateGitCmdPreview() {
       const repo = state.gh.repo.trim() || 'username/koreader-xray';
       const branch = state.gh.branch.trim() || 'main';
-      const folder = (state.gh.folder || 'xray_data').replace(/^\/+|\/+$/g, '');
+      const folder = (state.gh.folder || 'settings/bookxray_sources').replace(/^\/+|\/+$/g, '');
+      const clipFolder = (state.gh.clipperFolder || 'knowledge_clipper').replace(/^\/+|\/+$/g, '');
       const slug = slugify(state.xray.book_title || state.book.title || 'ten-sach');
+      const clipSlug = getClipperSlug(state.xray.book_title || state.book.title || 'ten-sach');
       $('git-cmd-preview').textContent =
 `# Kéo dữ liệu mới nhất về máy
 git clone -b ${branch} https://github.com/${repo}.git
 # hoặc cập nhật:
 cd $(basename ${repo}) && git pull
 
-# Chép file nguồn vào thư mục .sdr cạnh file sách trên KOReader:
-cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
+# 1. X-Ray nguồn:
+cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"
+# 2. Knowledge Clipper & KnowledgeBase (SM-2 tự nhận):
+cp ${clipFolder}/${clipSlug}.* "/đường_dẫn_koreader/knowledge_clipper/"`;
     }
 
     // ---------- EDITOR RENDERING ----------
@@ -2322,8 +2500,15 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
       lucide.createIcons();
     }
 
+    function getRawPreviewContent() {
+      if (state.rawMode === 'json') return getJsonString();
+      if (state.rawMode === 'lua') return getLuaString();
+      if (state.rawMode === 'clipper_lua') return getClipperLuaString();
+      return getClipperMarkdownString();
+    }
+
     function renderRawPreview() {
-      $('raw-code-preview').textContent = state.rawMode === 'json' ? getJsonString() : getLuaString();
+      $('raw-code-preview').textContent = getRawPreviewContent();
     }
 
     // ---------- MODAL EDITING ----------
@@ -2488,6 +2673,8 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
       $('gh-folder').value = state.gh.folder || 'xray_data';
       $('gh-format').value = state.gh.format || 'both';
       $('gh-use-sdr').checked = state.gh.useSdr !== false;
+      $('gh-push-clipper').checked = state.gh.pushClipper !== false;
+      $('gh-clipper-folder').value = state.gh.clipperFolder || 'knowledge_clipper';
       const ready = Boolean(state.gh.token && state.gh.repo && state.gh.repo.includes('/'));
       const pill = $('gh-status-pill');
       pill.textContent = ready ? 'Đã sẵn sàng' : 'Chưa cấu hình';
@@ -2505,7 +2692,11 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
       const folder = zip.folder(`${slug}.sdr`);
       folder.file('xray_cache.json', getJsonString());
       folder.file('xray_cache.lua', getLuaString());
-      folder.file('HUONG_DAN.txt', `Sao chép xray_cache.json và/hoặc xray_cache.lua vào thư mục .sdr nằm cạnh file sách trên máy đọc sách KOReader.\nTạo bởi X-Ray Local Builder.`);
+      const clipFolder = zip.folder('knowledge_clipper');
+      const clipSlug = getClipperSlug(state.xray.book_title || state.book.title);
+      clipFolder.file(`${clipSlug}.lua`, getClipperLuaString());
+      clipFolder.file(`${clipSlug}.md`, getClipperMarkdownString());
+      zip.file('HUONG_DAN.txt', `1. Chép thư mục ${slug}.sdr/ (xray_cache.json / .lua) cạnh file sách hoặc vào settings/bookxray_sources/.\n2. Chép knowledge_clipper/${clipSlug}.lua vào thư mục knowledge_clipper/ của KOReader để cả Knowledge Clipper lẫn KnowledgeBase (SM-2) tự động nhận thẻ ôn tập!\nTạo bởi X-Ray Local Builder.`);
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -2590,6 +2781,11 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
       // Editor top bar
       $('btn-editor-dl-json').addEventListener('click', () => downloadFile('xray_cache.json', getJsonString(), 'application/json;charset=utf-8'));
       $('btn-editor-dl-lua').addEventListener('click', () => downloadFile('xray_cache.lua', getLuaString(), 'text/plain;charset=utf-8'));
+      $('btn-editor-dl-clipper').addEventListener('click', () => {
+        const clipSlug = getClipperSlug(state.xray.book_title || state.book.title);
+        downloadFile(`${clipSlug}.lua`, getClipperLuaString(), 'text/plain;charset=utf-8');
+        showToast(`Đã tải ${clipSlug}.lua (chép vào knowledge_clipper/)`, 'success');
+      });
       $('btn-enrich-wiki-now').addEventListener('click', () => enrichWithWikipedia(parseInt($('opt-wiki-limit')?.value, 10) || 10, false));
       $('btn-enrich-search-now').addEventListener('click', () => {
         enrichWithGeminiSearch(false).catch((err) => showToast(err.message, 'error'));
@@ -2641,20 +2837,27 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
       $('modal-save').addEventListener('click', saveModal);
 
       // Raw toggle & copy
-      $('btn-raw-json').addEventListener('click', () => {
-        state.rawMode = 'json';
-        $('btn-raw-json').className = 'px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm';
-        $('btn-raw-lua').className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900';
+      function setRawMode(mode) {
+        state.rawMode = mode;
+        const map = {
+          json: 'btn-raw-json',
+          lua: 'btn-raw-lua',
+          clipper_lua: 'btn-raw-clipper-lua',
+          clipper_md: 'btn-raw-clipper-md'
+        };
+        Object.entries(map).forEach(([k, id]) => {
+          $(id).className = k === mode
+            ? 'px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm'
+            : 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900';
+        });
         renderRawPreview();
-      });
-      $('btn-raw-lua').addEventListener('click', () => {
-        state.rawMode = 'lua';
-        $('btn-raw-lua').className = 'px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm';
-        $('btn-raw-json').className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900';
-        renderRawPreview();
-      });
+      }
+      $('btn-raw-json').addEventListener('click', () => setRawMode('json'));
+      $('btn-raw-lua').addEventListener('click', () => setRawMode('lua'));
+      $('btn-raw-clipper-lua').addEventListener('click', () => setRawMode('clipper_lua'));
+      $('btn-raw-clipper-md').addEventListener('click', () => setRawMode('clipper_md'));
       $('btn-copy-raw').addEventListener('click', async () => {
-        const ok = await copyText(state.rawMode === 'json' ? getJsonString() : getLuaString());
+        const ok = await copyText(getRawPreviewContent());
         showToast(ok ? 'Đã sao chép mã nguồn!' : 'Không thể sao chép tự động.', ok ? 'success' : 'error');
       });
 
@@ -2666,7 +2869,9 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
           branch: $('gh-branch').value.trim() || 'main',
           folder: $('gh-folder').value.trim() || 'xray_data',
           format: $('gh-format').value,
-          useSdr: $('gh-use-sdr').checked
+          useSdr: $('gh-use-sdr').checked,
+          pushClipper: $('gh-push-clipper').checked,
+          clipperFolder: $('gh-clipper-folder').value.trim() || 'knowledge_clipper'
         };
         Storage.set('xray_gh_config', state.gh);
         syncGithubInputs();
@@ -2691,7 +2896,9 @@ cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
           branch: $('gh-branch').value.trim() || 'main',
           folder: $('gh-folder').value.trim() || 'xray_data',
           format: $('gh-format').value,
-          useSdr: $('gh-use-sdr').checked
+          useSdr: $('gh-use-sdr').checked,
+          pushClipper: $('gh-push-clipper').checked,
+          clipperFolder: $('gh-clipper-folder').value.trim() || 'knowledge_clipper'
         };
         Storage.set('xray_gh_config', state.gh);
         pushToGitHub();
