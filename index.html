@@ -1,0 +1,2633 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X-Ray Local Builder — Tạo nguồn dữ liệu cho KOReader</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .tab-active {
+      background-color: #eef2ff;
+      color: #4338ca;
+      border-color: #c7d2fe;
+    }
+    .subtab-active {
+      color: #4338ca;
+      border-bottom-color: #4f46e5;
+      font-weight: 600;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade {
+      animation: fadeIn 0.2s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="book-open-check" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">X-Ray Local Builder</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">KOReader koplugin</span>
+          </div>
+          <p class="text-xs text-slate-500 truncate hidden sm:block">Tóm tắt sách bằng AI miễn phí • Xuất JSON/Lua • Tự động push GitHub</p>
+        </div>
+      </div>
+
+      <!-- Primary Nav -->
+      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0">
+        <button data-view="workspace" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5 bg-white text-indigo-700 shadow-sm">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Xử lý sách</span>
+        </button>
+        <button data-view="editor" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Dữ liệu X-Ray</span>
+          <span id="nav-count-badge" class="hidden text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.2 rounded-full font-semibold">0</span>
+        </button>
+        <button data-view="github" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+          <i data-lucide="github" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">GitHub</span>
+        </button>
+        <button data-view="settings" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">API &amp; Cấu hình</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
+    <!-- Status Banner -->
+    <div id="api-warning-banner" class="hidden mb-5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+      <div class="flex items-start sm:items-center gap-2.5 text-amber-800">
+        <i data-lucide="key-round" class="w-4 h-4 mt-0.5 sm:mt-0 shrink-0 text-amber-600"></i>
+        <span>Chưa nhập API key miễn phí (Gemini / Groq / OpenRouter). Bạn có thể <strong>dùng thử dữ liệu mẫu</strong> ngay hoặc nhập key trong mục <strong>API &amp; Cấu hình</strong>.</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="banner-load-demo" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-medium text-xs transition">Nạp sách mẫu</button>
+        <button id="banner-open-settings" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs transition">Nhập API Key</button>
+      </div>
+    </div>
+
+    <!-- VIEW: WORKSPACE -->
+    <section id="view-workspace" class="space-y-6 animate-fade">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Upload & Book Info -->
+        <div class="lg:col-span-7 space-y-5">
+          <!-- Upload Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <i data-lucide="upload-cloud" class="w-4 h-4 text-indigo-600"></i>
+                1. Tải sách lên hoặc dán nội dung
+              </h2>
+              <div class="flex items-center gap-3">
+                <button id="btn-load-sample-biz" class="text-xs font-medium text-emerald-700 hover:text-emerald-900 flex items-center gap-1 transition">
+                  <i data-lucide="briefcase" class="w-3.5 h-3.5"></i>
+                  Mẫu Kinh tế / QT
+                </button>
+                <button id="btn-load-sample" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  Mẫu Truyện
+                </button>
+              </div>
+            </div>
+
+            <div id="dropzone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/40 rounded-xl p-6 text-center cursor-pointer transition">
+              <input id="file-input" type="file" accept=".pdf,.epub,.txt,.md,.html,.htm" class="hidden" />
+              <div class="w-11 h-11 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="file-up" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-medium text-slate-800">Kéo thả file sách vào đây hoặc bấm để chọn</p>
+              <p class="text-xs text-slate-500 mt-1">Hỗ trợ <span class="font-medium">.pdf</span> (trích xuất văn bản theo trang), <span class="font-medium">.epub</span> (tự tách chương), <span class="font-medium">.txt</span>, <span class="font-medium">.md</span>, <span class="font-medium">.html</span> — xử lý trực tiếp trên trình duyệt</p>
+            </div>
+
+            <!-- Parsed File Pill -->
+            <div id="book-loaded-card" class="hidden mt-4 bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <i data-lucide="book-marked" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                  <p id="loaded-filename" class="text-sm font-semibold text-slate-900 truncate"></p>
+                  <p id="loaded-stats" class="text-xs text-slate-500 truncate"></p>
+                </div>
+              </div>
+              <button id="btn-clear-book" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Xóa sách đã tải">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Book Metadata -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Tên sách</label>
+                <input id="input-book-title" type="text" placeholder="Ví dụ: Dế Mèn Phiêu Lưu Ký" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Tác giả</label>
+                <input id="input-book-author" type="text" placeholder="Ví dụ: Tô Hoài" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+              </div>
+            </div>
+
+            <!-- Paste toggle -->
+            <div class="mt-4">
+              <button id="btn-toggle-paste" type="button" class="text-xs font-medium text-slate-600 hover:text-indigo-700 flex items-center gap-1 transition">
+                <i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i>
+                Hoặc dán văn bản sách trực tiếp
+              </button>
+              <div id="paste-box" class="hidden mt-2 space-y-2">
+                <textarea id="input-paste-text" rows="6" placeholder="Dán nội dung chương hoặc cả cuốn sách vào đây..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code"></textarea>
+                <button id="btn-use-pasted" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium transition">Nạp văn bản đã dán</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chapter List (when EPUB / split) -->
+          <div id="chapters-panel" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <i data-lucide="list-tree" class="w-4 h-4 text-indigo-600"></i>
+                Danh sách phần / chương đã tách
+              </h3>
+              <span id="chapters-count-pill" class="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-medium"></span>
+            </div>
+            <div id="chapters-list" class="max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- Right: AI Pipeline Options & Run -->
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <i data-lucide="cpu" class="w-4 h-4 text-indigo-600"></i>
+                2. Cấu hình rút tỉa AI
+              </h2>
+              <span id="active-provider-pill" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Gemini Free</span>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Ngôn ngữ đầu ra</label>
+                <select id="opt-language" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="vi">Tiếng Việt</option>
+                  <option value="en">English</option>
+                  <option value="auto">Giữ nguyên ngôn ngữ gốc của sách</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Mức độ rút tỉa</label>
+                <select id="opt-depth" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="fast">Nhanh (tóm tắt cô đọng, tiết kiệm quota)</option>
+                  <option value="balanced" selected>Chuẩn X-Ray (nhân vật, địa điểm, sự kiện, ý chính)</option>
+                  <option value="deep">Chuyên sâu (mô tả chi tiết, biệt danh, mối quan hệ)</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Số ký tự / lần gọi</label>
+                  <select id="opt-chunk-size" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="12000">12.000 (an toàn)</option>
+                    <option value="24000" selected>24.000 (khuyên dùng)</option>
+                    <option value="40000">40.000 (sách dài)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Giới hạn số đoạn</label>
+                  <input id="opt-max-chunks" type="number" min="1" max="200" value="15" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+
+              <div class="space-y-2 pt-1">
+                <label class="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input id="opt-nonfiction" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Chế độ sách <strong>Kinh tế / Quản trị</strong> (ưu tiên bài học, từ chuyên ngành, mô hình kinh doanh &amp; hành động lưu ý)</span>
+                </label>
+                <label class="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input id="opt-auto-push" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span><strong>Tự động push lên GitHub</strong> ngay khi xử lý xong</span>
+                </label>
+              </div>
+
+              <!-- External Enrichment & Quota Saver -->
+              <div class="pt-2 mt-2 border-t border-slate-100 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <i data-lucide="globe" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    Mở rộng nguồn xác thực &amp; tiết kiệm quota
+                  </span>
+                </div>
+                <label class="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input id="opt-enrich-wiki" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Tự tra <strong>Wikipedia</strong> (miễn phí, <strong>0 tốn quota AI</strong>, có cache cục bộ)</span>
+                </label>
+                <label class="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input id="opt-enrich-search" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Gộp <strong>1 lần gọi</strong> Gemini Search Grounding cuối sách (lấy bối cảnh &amp; link nguồn)</span>
+                </label>
+                <div class="grid grid-cols-2 gap-3 pt-0.5">
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Nghỉ giữa các đoạn (giảm lỗi 429)</label>
+                    <select id="opt-rate-delay" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                      <option value="0">0 giây (nhanh nhất)</option>
+                      <option value="3" selected>3 giây (an toàn quota)</option>
+                      <option value="6">6 giây (rất an toàn)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Số mục tra Wikipedia tối đa</label>
+                    <input id="opt-wiki-limit" type="number" min="1" max="30" value="10" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="pt-2 space-y-2">
+              <button id="btn-start-process" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                Bắt đầu tóm tắt &amp; tạo file X-Ray
+              </button>
+              <button id="btn-stop-process" class="hidden w-full py-2 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-medium text-sm flex items-center justify-center gap-2 transition">
+                <i data-lucide="square" class="w-4 h-4"></i>
+                Dừng xử lý (giữ kết quả hiện có)
+              </button>
+            </div>
+
+            <!-- Progress Box -->
+            <div id="progress-box" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span id="progress-label" class="font-medium text-slate-700">Đang chuẩn bị...</span>
+                <span id="progress-percent" class="font-semibold text-indigo-600">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full bg-indigo-600 transition-all duration-300" style="width: 0%"></div>
+              </div>
+              <div id="process-log" class="max-h-36 overflow-y-auto text-[11px] font-mono-code text-slate-600 space-y-1 bg-white rounded-lg p-2 border border-slate-200"></div>
+            </div>
+          </div>
+
+          <!-- Quick Export / Result Card -->
+          <div id="quick-result-card" class="hidden bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200 rounded-2xl p-5 space-y-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-emerald-950">Đã tạo xong dữ liệu X-Ray!</h3>
+                <p id="quick-result-summary" class="text-xs text-emerald-800"></p>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-quick-editor" class="py-2 px-3 rounded-lg bg-white hover:bg-emerald-100/60 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                Xem &amp; chỉnh sửa
+              </button>
+              <button id="btn-quick-push" class="py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="github" class="w-3.5 h-3.5"></i>
+                Push lên GitHub
+              </button>
+              <button id="btn-quick-dl-json" class="py-2 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                Tải .json
+              </button>
+              <button id="btn-quick-dl-lua" class="py-2 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                Tải .lua
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: X-RAY DATA EDITOR -->
+    <section id="view-editor" class="hidden space-y-5 animate-fade">
+      <!-- Top Action Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 id="editor-book-title" class="text-base font-bold text-slate-900">Chưa có dữ liệu X-Ray</h2>
+          <p id="editor-book-meta" class="text-xs text-slate-500">Hãy tải sách và chạy AI hoặc nạp dữ liệu mẫu để xem trước.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-editor-dl-json" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+            Tải xray_cache.json
+          </button>
+          <button id="btn-editor-dl-lua" class="px-3 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="file-code-2" class="w-3.5 h-3.5"></i>
+            Tải xray_cache.lua
+          </button>
+          <button id="btn-enrich-wiki-now" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 transition" title="Tra Wikipedia miễn phí, không tốn quota AI">
+            <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+            Tra Wikipedia (0 quota)
+          </button>
+          <button id="btn-enrich-search-now" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-medium flex items-center gap-1.5 transition" title="Gọi 1 lần Gemini Search Grounding cho các khái niệm chính">
+            <i data-lucide="search-check" class="w-3.5 h-3.5"></i>
+            Bổ sung Search (1 call)
+          </button>
+          <button id="btn-editor-dl-zip" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+            Tải bộ .zip
+          </button>
+          <button id="btn-editor-push" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="github" class="w-3.5 h-3.5"></i>
+            Push GitHub
+          </button>
+        </div>
+      </div>
+
+      <!-- Sub-tabs -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="flex overflow-x-auto border-b border-slate-200 px-3 gap-1">
+          <button data-subtab="summary" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent whitespace-nowrap subtab-active">Tổng quan</button>
+          <button data-subtab="characters" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Nhân vật <span id="cnt-chars" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="locations" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Địa điểm <span id="cnt-locs" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="timeline" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Dòng thời gian <span id="cnt-events" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="lessons" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Bài học <span id="cnt-lessons" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="terms" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Từ chuyên ngành <span id="cnt-terms" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="business_models" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Mô hình KD <span id="cnt-models" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="action_items" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Hành động lưu ý <span id="cnt-actions" class="text-[11px] text-slate-400">(0)</span></button>
+          <button data-subtab="raw" class="subtab-btn px-3 py-3 text-xs sm:text-sm border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">Mã nguồn JSON / Lua</button>
+        </div>
+
+        <div class="p-5">
+          <!-- Subtab: Summary -->
+          <div id="subtab-summary" class="subtab-pane space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tóm tắt toàn sách</label>
+              <textarea id="edit-summary" rows="5" placeholder="Chưa có tóm tắt..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Chủ đề / Thông điệp chính (mỗi dòng 1 ý)</label>
+              <textarea id="edit-themes" rows="4" placeholder="Nhập các chủ đề chính..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+            <div class="pt-2 border-t border-slate-100">
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+                Bối cảnh &amp; nguồn xác thực bên ngoài
+              </label>
+              <div id="external-context-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-2">
+                <p class="text-slate-400">Chưa có dữ liệu mở rộng từ bên ngoài. Bạn có thể bấm <strong>Tra Wikipedia (0 quota)</strong> hoặc <strong>Bổ sung Search (1 call)</strong> phía trên.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Subtab: Characters -->
+          <div id="subtab-characters" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <input id="search-characters" type="text" placeholder="Tìm nhân vật..." class="w-full max-w-xs px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <button id="btn-add-character" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm nhân vật
+              </button>
+            </div>
+            <div id="list-characters" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- Subtab: Locations -->
+          <div id="subtab-locations" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Các bối cảnh, địa danh quan trọng xuất hiện trong sách.</p>
+              <button id="btn-add-location" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm địa điểm
+              </button>
+            </div>
+            <div id="list-locations" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- Subtab: Timeline -->
+          <div id="subtab-timeline" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Các sự kiện theo trình tự chương / nội dung.</p>
+              <button id="btn-add-event" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm sự kiện
+              </button>
+            </div>
+            <div id="list-timeline" class="space-y-2.5"></div>
+          </div>
+
+          <!-- Subtab: Lessons -->
+          <div id="subtab-lessons" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Các bài học cốt lõi, nguyên lý và tư duy rút ra khi đọc sách.</p>
+              <button id="btn-add-lesson" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm bài học
+              </button>
+            </div>
+            <div id="list-lessons" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- Subtab: Terms -->
+          <div id="subtab-terms" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Từ chuyên ngành, thuật ngữ kinh tế / quản trị và khái niệm cốt lõi kèm giải thích.</p>
+              <button id="btn-add-term" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm từ chuyên ngành
+              </button>
+            </div>
+            <div id="list-terms" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- Subtab: Business Models -->
+          <div id="subtab-business_models" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Các mẫu mô hình kinh doanh, framework quản trị, ma trận phân tích xuất hiện trong sách.</p>
+              <button id="btn-add-model" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm mô hình
+              </button>
+            </div>
+            <div id="list-business_models" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- Subtab: Action Items -->
+          <div id="subtab-action_items" class="subtab-pane hidden space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-slate-500">Các hoạt động thực hành, bước triển khai hoặc lưu ý quan trọng cần áp dụng thực tế.</p>
+              <button id="btn-add-action" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1 shrink-0 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm hành động
+              </button>
+            </div>
+            <div id="list-action_items" class="space-y-2.5"></div>
+          </div>
+
+          <!-- Subtab: Raw JSON/Lua -->
+          <div id="subtab-raw" class="subtab-pane hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                <button id="btn-raw-json" class="px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm">xray_cache.json</button>
+                <button id="btn-raw-lua" class="px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900">xray_cache.lua</button>
+              </div>
+              <button id="btn-copy-raw" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                Sao chép mã
+              </button>
+            </div>
+            <pre id="raw-code-preview" class="bg-slate-900 text-slate-100 rounded-xl p-4 text-xs font-mono-code overflow-auto max-h-[28rem] leading-relaxed"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: GITHUB PUSH -->
+    <section id="view-github" class="hidden space-y-5 animate-fade">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="github" class="w-5 h-5"></i>
+              Cấu hình tự động push lên GitHub
+            </h2>
+            <span id="gh-status-pill" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Chưa cấu hình</span>
+          </div>
+
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Ứng dụng gọi trực tiếp <strong>GitHub REST API</strong> từ trình duyệt của bạn (token chỉ lưu ở máy bạn qua <code class="bg-slate-100 px-1 rounded">localStorage</code>, không gửi qua server trung gian).
+          </p>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">GitHub Personal Access Token (PAT)</label>
+              <div class="flex gap-2">
+                <input id="gh-token" type="password" placeholder="ghp_xxxxxxxxxxxx hoặc github_pat_xxxx" class="flex-1 px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+                <button id="btn-test-gh" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium shrink-0 transition">Kiểm tra</button>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Tạo Fine-grained token tại GitHub → Settings → Developer settings → cấp quyền <strong>Contents: Read and write</strong> cho repo chứa dữ liệu X-Ray.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Repository (owner/repo)</label>
+                <input id="gh-repo" type="text" placeholder="ten-user/koreader-xray" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Branch</label>
+                <input id="gh-branch" type="text" value="main" placeholder="main" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Thư mục lưu trên repo</label>
+                <input id="gh-folder" type="text" value="xray_data" placeholder="xray_data" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Định dạng file đẩy lên</label>
+                <select id="gh-format" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="both">Cả JSON &amp; Lua (khuyên dùng)</option>
+                  <option value="json">Chỉ xray_cache.json</option>
+                  <option value="lua">Chỉ xray_cache.lua</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+              <input id="gh-use-sdr" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>Lưu theo cấu trúc <code class="bg-slate-100 px-1 rounded">&lt;folder&gt;/&lt;ten-sach&gt;.sdr/xray_cache.json</code></span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-2">
+            <button id="btn-save-gh" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition">Lưu cấu hình GitHub</button>
+            <button id="btn-push-now" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium flex items-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              Push dữ liệu hiện tại lên GitHub
+            </button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Helper commands for KOReader -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <i data-lucide="terminal" class="w-4 h-4 text-indigo-600"></i>
+              Lệnh kéo file về máy / KOReader
+            </h3>
+            <p class="text-xs text-slate-600">Sau khi push, bạn có thể chạy lệnh sau trên máy tính / Termux / Kindle SSH để đồng bộ nhanh:</p>
+            <pre id="git-cmd-preview" class="bg-slate-900 text-emerald-300 rounded-xl p-3.5 text-[11px] font-mono-code overflow-x-auto leading-relaxed"></pre>
+            <button id="btn-copy-git-cmd" class="w-full py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition">Sao chép lệnh git</button>
+          </div>
+
+          <!-- Push history -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+              Lịch sử push gần đây
+            </h3>
+            <div id="gh-history" class="space-y-2 text-xs text-slate-500">
+              <p>Chưa có lần push nào trong phiên này.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: SETTINGS (AI API) -->
+    <section id="view-settings" class="hidden space-y-5 animate-fade">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="key-round" class="w-5 h-5 text-indigo-600"></i>
+            Cấu hình API AI miễn phí
+          </h2>
+          <p class="text-xs text-slate-600">Chọn 1 nhà cung cấp có gói miễn phí hỗ trợ gọi trực tiếp từ trình duyệt. API key của bạn được lưu cục bộ trong trình duyệt (<code class="bg-slate-100 px-1 rounded">localStorage</code>).</p>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nhà cung cấp AI</label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button data-provider="gemini" class="provider-card p-3 rounded-xl border text-left transition tab-active">
+                <div class="text-xs font-bold">Google Gemini</div>
+                <div class="text-[11px] opacity-80 mt-0.5">Miễn phí, context lớn</div>
+              </button>
+              <button data-provider="groq" class="provider-card p-3 rounded-xl border border-slate-200 hover:border-indigo-300 text-left transition">
+                <div class="text-xs font-bold text-slate-800">Groq Cloud</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Miễn phí, siêu nhanh</div>
+              </button>
+              <button data-provider="openrouter" class="provider-card p-3 rounded-xl border border-slate-200 hover:border-indigo-300 text-left transition">
+                <div class="text-xs font-bold text-slate-800">OpenRouter</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Nhiều model :free</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">API Key</label>
+              <input id="ai-api-key" type="password" placeholder="AIza... hoặc gsk_... hoặc sk-or-..." class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Model</label>
+              <select id="ai-model" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code"></select>
+            </div>
+
+            <div id="custom-model-wrap" class="hidden">
+              <label class="block text-xs font-medium text-slate-700 mb-1">Hoặc nhập tên model tùy chỉnh</label>
+              <input id="ai-custom-model" type="text" placeholder="Ví dụ: google/gemma-3-27b-it:free" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono-code" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-2">
+            <button id="btn-save-ai" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition">Lưu cấu hình AI</button>
+            <button id="btn-test-ai" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-medium transition">Test kết nối API</button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3 text-xs text-slate-600 leading-relaxed">
+            <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <i data-lucide="info" class="w-4 h-4 text-indigo-600"></i>
+              Lấy API Key miễn phí ở đâu?
+            </h3>
+            <ul class="space-y-2.5">
+              <li><strong class="text-slate-900">1. Google Gemini (Khuyên dùng):</strong> Vào <span class="font-mono-code text-indigo-600">aistudio.google.com/apikey</span> → bấm <em>Create API Key</em>. Hỗ trợ tiếng Việt rất tốt và xử lý sách dài mượt mà.</li>
+              <li><strong class="text-slate-900">2. Groq Cloud:</strong> Vào <span class="font-mono-code text-indigo-600">console.groq.com/keys</span> → tạo key miễn phí, tốc độ phản hồi rất nhanh với Llama 3.3 70B.</li>
+              <li><strong class="text-slate-900">3. OpenRouter:</strong> Vào <span class="font-mono-code text-indigo-600">openrouter.ai/keys</span> → dùng các model có đuôi <code class="bg-slate-100 px-1 rounded">:free</code>.</li>
+            </ul>
+          </div>
+
+          <div class="bg-indigo-50 border border-indigo-100 rounded-2xl p-5 space-y-2 text-xs text-indigo-900 leading-relaxed">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-indigo-600"></i>
+              Cấu trúc file nguồn X-Ray
+            </h3>
+            <p>File <code class="bg-white/80 px-1 rounded">xray_cache.json</code> và <code class="bg-white/80 px-1 rounded">xray_cache.lua</code> xuất ra chứa đầy đủ: <em>book_title, author, summary, themes, characters, locations, timeline, lessons, terms, business_models, action_items</em> — sẵn sàng đặt vào thư mục <code class="bg-white/80 px-1 rounded">&lt;tên_sách&gt;.sdr/</code> của KOReader.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Generic Edit Modal -->
+  <div id="item-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4 animate-fade">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="text-sm font-bold text-slate-900">Thêm / Sửa mục</h3>
+        <button id="modal-close" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="modal-fields" class="space-y-3"></div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="modal-cancel" class="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">Hủy</button>
+        <button id="modal-save" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium">Lưu thay đổi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm"></div>
+
+  <script>
+    // ---------- SAFE STORAGE ----------
+    const Storage = {
+      get(key, fallback) {
+        try {
+          const v = localStorage.getItem(key);
+          return v ? JSON.parse(v) : fallback;
+        } catch {
+          return fallback;
+        }
+      },
+      set(key, val) {
+        try {
+          localStorage.setItem(key, JSON.stringify(val));
+        } catch { /* ignore */ }
+      }
+    };
+
+    // ---------- PROVIDERS ----------
+    const PROVIDERS = {
+      gemini: {
+        label: 'Gemini Free',
+        models: [
+          { id: 'gemini-2.5-flash', name: 'gemini-2.5-flash (Nhanh, miễn phí, khuyên dùng)' },
+          { id: 'gemini-2.5-flash-lite', name: 'gemini-2.5-flash-lite (Rất nhẹ, quota cao)' },
+          { id: 'gemini-2.5-pro', name: 'gemini-2.5-pro (Sâu sắc hơn, chậm hơn)' }
+        ]
+      },
+      groq: {
+        label: 'Groq Free',
+        models: [
+          { id: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b-versatile (Khuyên dùng)' },
+          { id: 'llama-3.1-8b-instant', name: 'llama-3.1-8b-instant (Siêu nhanh)' }
+        ]
+      },
+      openrouter: {
+        label: 'OpenRouter Free',
+        models: [
+          { id: 'google/gemma-3-27b-it:free', name: 'google/gemma-3-27b-it:free' },
+          { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'meta-llama/llama-3.3-70b-instruct:free' },
+          { id: 'deepseek/deepseek-r1:free', name: 'deepseek/deepseek-r1:free' }
+        ]
+      }
+    };
+
+    // ---------- APP STATE ----------
+    const state = {
+      view: 'workspace',
+      subtab: 'summary',
+      rawMode: 'json',
+      isProcessing: false,
+      abortFlag: false,
+      book: {
+        filename: '',
+        title: '',
+        author: '',
+        fullText: '',
+        chapters: [] // { title, text }
+      },
+      xray: {
+        schema_version: '1.0',
+        generator: 'X-Ray Local Builder (Web)',
+        book_title: '',
+        author: '',
+        language: 'vi',
+        generated_at: '',
+        summary: '',
+        themes: [],
+        characters: [], // { name, aliases, role, description, chapter }
+        locations: [],  // { name, description, significance }
+        timeline: [],        // { chapter, title, summary, characters }
+        lessons: [],         // { title, insight, application, chapter }
+        terms: [],           // { term, definition, context }
+        business_models: [], // { name, structure, when_to_use, example }
+        action_items: [],    // { action, priority, context, expected_outcome }
+        external_context: '',
+        external_sources: [] // { title, url, provider }
+      },
+      config: Storage.get('xray_ai_config', {
+        provider: 'gemini',
+        apiKey: '',
+        model: 'gemini-2.5-flash',
+        customModel: ''
+      }),
+      gh: Storage.get('xray_gh_config', {
+        token: '',
+        repo: '',
+        branch: 'main',
+        folder: 'xray_data',
+        format: 'both',
+        useSdr: true
+      }),
+      pushHistory: Storage.get('xray_push_history', [])
+    };
+
+    // ---------- UTILITIES ----------
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(message, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-600 text-white',
+        info: 'bg-slate-900 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium animate-fade ${colors[type] || colors.info}`;
+      el.textContent = message;
+      $('toast-container').appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }
+
+    function slugify(str) {
+      return (str || 'book')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || 'book';
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      return btoa(bin);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+      }
+      return Promise.resolve(fallbackCopy(text));
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      ta.remove();
+      return ok;
+    }
+
+    function downloadFile(filename, content, mime = 'application/json;charset=utf-8') {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function toLua(value, indent = 0) {
+      const sp = '  '.repeat(indent);
+      const spIn = '  '.repeat(indent + 1);
+      if (value === null || value === undefined) return 'nil';
+      if (typeof value === 'boolean') return value ? 'true' : 'false';
+      if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '0';
+      if (typeof value === 'string') {
+        const escaped = value
+          .replace(/\\/g, '\\\\')
+          .replace(/"/g, '\\"')
+          .replace(/\r/g, '')
+          .replace(/\n/g, '\\n');
+        return `"${escaped}"`;
+      }
+      if (Array.isArray(value)) {
+        if (!value.length) return '{}';
+        const items = value.map((v) => `${spIn}${toLua(v, indent + 1)}`);
+        return `{\n${items.join(',\n')}\n${sp}}`;
+      }
+      if (typeof value === 'object') {
+        const keys = Object.keys(value);
+        if (!keys.length) return '{}';
+        const entries = keys.map((k) => {
+          const validId = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(k);
+          const keyExpr = validId ? k : `["${k.replace(/"/g, '\\"')}"]`;
+          return `${spIn}${keyExpr} = ${toLua(value[k], indent + 1)}`;
+        });
+        return `{\n${entries.join(',\n')}\n${sp}}`;
+      }
+      return 'nil';
+    }
+
+    function getLuaString() {
+      return `-- Generated by X-Ray Local Builder for KOReader\nreturn ${toLua(state.xray, 0)}\n`;
+    }
+
+    function getJsonString() {
+      return JSON.stringify(state.xray, null, 2);
+    }
+
+    function hasXrayData() {
+      const x = state.xray;
+      return Boolean(
+        x.summary ||
+        x.characters.length ||
+        x.locations.length ||
+        x.timeline.length ||
+        x.lessons.length ||
+        x.terms.length ||
+        x.business_models.length ||
+        x.action_items.length
+      );
+    }
+
+    function addLog(msg) {
+      const logEl = $('process-log');
+      const line = document.createElement('div');
+      const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+      line.textContent = `[${time}] ${msg}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // ---------- NAVIGATION ----------
+    function switchView(viewName) {
+      state.view = viewName;
+      ['workspace', 'editor', 'github', 'settings'].forEach((v) => {
+        $(`view-${v}`).classList.toggle('hidden', v !== viewName);
+      });
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        const active = btn.dataset.view === viewName;
+        btn.classList.toggle('bg-white', active);
+        btn.classList.toggle('text-indigo-700', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-slate-600', !active);
+      });
+      if (viewName === 'editor') renderEditor();
+      if (viewName === 'github') updateGitCmdPreview();
+      lucide.createIcons();
+    }
+
+    function switchSubtab(name) {
+      state.subtab = name;
+      document.querySelectorAll('.subtab-pane').forEach((p) => p.classList.add('hidden'));
+      $(`subtab-${name}`).classList.remove('hidden');
+      document.querySelectorAll('.subtab-btn').forEach((b) => {
+        const active = b.dataset.subtab === name;
+        b.classList.toggle('subtab-active', active);
+        b.classList.toggle('text-slate-600', !active);
+      });
+      if (name === 'raw') renderRawPreview();
+    }
+
+    // ---------- BOOK PARSING (EPUB / TXT / MD / HTML) ----------
+    function stripHtml(html) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('script, style, noscript').forEach((n) => n.remove());
+      return (doc.body?.textContent || '').replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+
+    async function parseEpubFile(file) {
+      const buf = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(buf);
+
+      // Find container.xml -> OPF path
+      let opfPath = '';
+      const containerFile = zip.file('META-INF/container.xml');
+      if (containerFile) {
+        const xmlText = await containerFile.async('string');
+        const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+        opfPath = xmlDoc.querySelector('rootfile')?.getAttribute('full-path') || '';
+      }
+      if (!opfPath) {
+        const candidate = Object.keys(zip.files).find((k) => k.toLowerCase().endsWith('.opf'));
+        opfPath = candidate || '';
+      }
+
+      let title = file.name.replace(/\.epub$/i, '');
+      let author = '';
+      const chapters = [];
+
+      if (opfPath && zip.file(opfPath)) {
+        const opfText = await zip.file(opfPath).async('string');
+        const opfDoc = new DOMParser().parseFromString(opfText, 'application/xml');
+        const baseDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+
+        const dcTitle = opfDoc.getElementsByTagNameNS('*', 'title')[0]?.textContent?.trim();
+        const dcCreator = opfDoc.getElementsByTagNameNS('*', 'creator')[0]?.textContent?.trim();
+        if (dcTitle) title = dcTitle;
+        if (dcCreator) author = dcCreator;
+
+        const manifest = {};
+        Array.from(opfDoc.getElementsByTagNameNS('*', 'item')).forEach((item) => {
+          const id = item.getAttribute('id');
+          const href = item.getAttribute('href');
+          const mt = item.getAttribute('media-type') || '';
+          if (id && href && (mt.includes('html') || /\.(x?html?|htm)$/i.test(href))) {
+            manifest[id] = decodeURIComponent(href);
+          }
+        });
+
+        const spineIds = Array.from(opfDoc.getElementsByTagNameNS('*', 'itemref'))
+          .map((ref) => ref.getAttribute('idref'))
+          .filter((id) => id && manifest[id]);
+
+        let idx = 1;
+        for (const id of spineIds) {
+          const rel = manifest[id].replace(/#.*$/, '');
+          const fullPath = baseDir + rel;
+          const entry = zip.file(fullPath) || zip.file(rel);
+          if (!entry) continue;
+          const rawHtml = await entry.async('string');
+          const text = stripHtml(rawHtml);
+          if (text.length < 80) continue;
+          const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+          const heading = doc.querySelector('h1, h2, h3, title')?.textContent?.trim();
+          chapters.push({
+            title: heading && heading.length <= 80 ? heading : `Phần ${idx}`,
+            text
+          });
+          idx++;
+        }
+      }
+
+      // Fallback if spine missing
+      if (!chapters.length) {
+        const htmlKeys = Object.keys(zip.files)
+          .filter((k) => /\.(x?html?|htm)$/i.test(k) && !zip.files[k].dir)
+          .sort();
+        let idx = 1;
+        for (const k of htmlKeys) {
+          const rawHtml = await zip.file(k).async('string');
+          const text = stripHtml(rawHtml);
+          if (text.length >= 80) {
+            chapters.push({ title: `Phần ${idx}`, text });
+            idx++;
+          }
+        }
+      }
+
+      const fullText = chapters.map((c) => `\n\n=== ${c.title} ===\n${c.text}`).join('\n').trim();
+      return { filename: file.name, title, author, chapters, fullText };
+    }
+
+    async function parsePdfFile(file) {
+      if (typeof pdfjsLib === 'undefined') {
+        throw new Error('Thư viện đọc PDF chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.');
+      }
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      let title = file.name.replace(/\.pdf$/i, '');
+      let author = '';
+      try {
+        const meta = await pdf.getMetadata();
+        if (meta?.info?.Title) title = meta.info.Title.trim();
+        if (meta?.info?.Author) author = meta.info.Author.trim();
+      } catch { /* ignore metadata errors */ }
+
+      const pageTexts = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const lines = [];
+        let lastY = null;
+        let currentLine = '';
+        for (const item of content.items) {
+          const y = item.transform ? Math.round(item.transform[5]) : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
+            if (currentLine.trim()) lines.push(currentLine.trim());
+            currentLine = item.str || '';
+          } else {
+            currentLine += (currentLine && item.str ? ' ' : '') + (item.str || '');
+          }
+          lastY = y;
+        }
+        if (currentLine.trim()) lines.push(currentLine.trim());
+        const text = lines.join('\n').trim();
+        if (text) pageTexts.push({ page: i, text });
+      }
+
+      if (!pageTexts.length) {
+        throw new Error('File PDF không có lớp văn bản (có thể là PDF scan dạng ảnh). Hãy dùng file PDF có text hoặc chuyển sang OCR trước.');
+      }
+
+      // Group every 10 pages into a logical section for clean chapter preview
+      const chapters = [];
+      const groupSize = 10;
+      for (let i = 0; i < pageTexts.length; i += groupSize) {
+        const slice = pageTexts.slice(i, i + groupSize);
+        const startPage = slice[0].page;
+        const endPage = slice[slice.length - 1].page;
+        chapters.push({
+          title: startPage === endPage ? `Trang ${startPage}` : `Trang ${startPage}–${endPage}`,
+          text: slice.map((p) => `[Trang ${p.page}]\n${p.text}`).join('\n\n')
+        });
+      }
+
+      const fullText = chapters.map((c) => `\n\n=== ${c.title} ===\n${c.text}`).join('\n').trim();
+      return { filename: file.name, title, author, chapters, fullText };
+    }
+
+    async function handleFileUpload(file) {
+      if (!file) return;
+      try {
+        showToast(`Đang đọc file ${file.name}...`, 'info');
+        let parsed;
+        if (/\.pdf$/i.test(file.name)) {
+          parsed = await parsePdfFile(file);
+        } else if (/\.epub$/i.test(file.name)) {
+          parsed = await parseEpubFile(file);
+        } else {
+          const raw = await file.text();
+          const text = /\.html?$/i.test(file.name) ? stripHtml(raw) : raw.trim();
+          const base = file.name.replace(/\.[^.]+$/, '');
+          parsed = {
+            filename: file.name,
+            title: base,
+            author: '',
+            chapters: splitIntoPseudoChapters(text),
+            fullText: text
+          };
+        }
+        if (!parsed.fullText || parsed.fullText.length < 40) {
+          showToast('File không có đủ nội dung văn bản để phân tích.', 'error');
+          return;
+        }
+        setLoadedBook(parsed);
+        showToast(`Đã nạp "${parsed.title}" (${parsed.fullText.length.toLocaleString('vi-VN')} ký tự)`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(`Lỗi đọc file: ${err.message || err}`, 'error');
+      }
+    }
+
+    function splitIntoPseudoChapters(text) {
+      const blocks = text.split(/\n{2,}(?=(?:Chương|Chapter|PHẦN|Part)\s+[0-9IVXLC]+)/i);
+      if (blocks.length > 1) {
+        return blocks.map((b, i) => {
+          const firstLine = b.trim().split('\n')[0].slice(0, 70);
+          return { title: firstLine || `Phần ${i + 1}`, text: b.trim() };
+        });
+      }
+      return [{ title: 'Toàn bộ văn bản', text }];
+    }
+
+    function setLoadedBook(parsed) {
+      state.book = parsed;
+      $('input-book-title').value = parsed.title || '';
+      $('input-book-author').value = parsed.author || '';
+      $('loaded-filename').textContent = parsed.filename || parsed.title;
+      const chars = parsed.fullText.length.toLocaleString('vi-VN');
+      const chCount = parsed.chapters.length;
+      $('loaded-stats').textContent = `${chars} ký tự • ${chCount} chương/phần • ~${Math.max(1, Math.round(parsed.fullText.split(/\s+/).length))} từ`;
+      $('book-loaded-card').classList.remove('hidden');
+
+      if (chCount > 0) {
+        $('chapters-panel').classList.remove('hidden');
+        $('chapters-count-pill').textContent = `${chCount} phần`;
+        $('chapters-list').innerHTML = parsed.chapters.slice(0, 60).map((c, i) => `
+          <div class="py-2 flex items-center justify-between gap-2">
+            <span class="truncate text-slate-700"><span class="text-slate-400 mr-1.5">${i + 1}.</span>${escapeHtml(c.title)}</span>
+            <span class="text-slate-400 shrink-0">${c.text.length.toLocaleString('vi-VN')} ký tự</span>
+          </div>
+        `).join('');
+      } else {
+        $('chapters-panel').classList.add('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function chunkText(text, maxSize) {
+      const chunks = [];
+      let pos = 0;
+      while (pos < text.length) {
+        let end = Math.min(text.length, pos + maxSize);
+        if (end < text.length) {
+          const breakIdx = text.lastIndexOf('\n\n', end);
+          if (breakIdx > pos + maxSize * 0.6) end = breakIdx;
+        }
+        const slice = text.slice(pos, end).trim();
+        if (slice) chunks.push(slice);
+        pos = end;
+      }
+      return chunks;
+    }
+
+    // ---------- SAMPLE DATA ----------
+    function loadSampleBook() {
+      const sampleTitle = 'Dế Mèn Phiêu Lưu Ký';
+      const sampleAuthor = 'Tô Hoài';
+      state.book = {
+        filename: 'de_men_phieu_luu_ky.epub (Mẫu)',
+        title: sampleTitle,
+        author: sampleAuthor,
+        fullText: 'Mẫu dữ liệu X-Ray đã được nạp sẵn để bạn kiểm tra tính năng chỉnh sửa, xuất JSON/Lua và push GitHub.',
+        chapters: [
+          { title: 'Chương 1: Bài học đường đời đầu tiên', text: 'Dế Mèn tự hào về vẻ đẹp cường tráng và trêu chọc Chị Cốc dẫn đến cái chết thương tâm của Dế Choắt.' },
+          { title: 'Chương 2: Cuộc phiêu lưu bắt đầu', text: 'Dế Mèn lên đường đi khắp thế gian và gặp Dế Trũi.' }
+        ]
+      };
+      setLoadedBook(state.book);
+
+      state.xray = {
+        schema_version: '1.0',
+        generator: 'X-Ray Local Builder (Web)',
+        book_title: sampleTitle,
+        author: sampleAuthor,
+        language: 'vi',
+        generated_at: new Date().toISOString(),
+        summary: 'Tác phẩm kể về hành trình trưởng thành của chú Dế Mèn từ kẻ kiêu căng, bồng bột trở thành người biết yêu thương, trọng nghĩa khí và mơ ước kết nối hòa bình giữa muôn loài. Qua những chuyến phiêu lưu cùng Dế Trũi, Dế Mèn học được bài học sâu sắc về trách nhiệm, tình bạn và lòng bao dung.',
+        themes: [
+          'Sự trưởng thành từ những sai lầm tuổi trẻ',
+          'Tình bạn thủy chung và tinh thần đồng đội',
+          'Khát vọng hòa bình, bình đẳng giữa muôn loài',
+          'Cái giá của sự kiêu ngạo và hung hăng'
+        ],
+        characters: [
+          { name: 'Dế Mèn', aliases: ['Mèn'], role: 'Nhân vật chính', description: 'Chú dế cường tráng, ban đầu kiêu căng hiếu thắng, sau khi gây ra cái chết của Dế Choắt đã hối hận và lên đường phiêu lưu để trưởng thành.', chapter: 'Chương 1' },
+          { name: 'Dế Choắt', aliases: ['Choắt'], role: 'Nhân vật phụ quan trọng', description: 'Chú dế ốm yếu, gầy gò sống cạnh hang Dế Mèn. Là nạn nhân của trò đùa dại dột của Dế Mèn, để lại lời khuyên sâu sắc trước khi mất.', chapter: 'Chương 1' },
+          { name: 'Dế Trũi', aliases: ['Trũi'], role: 'Bạn đồng hành', description: 'Người bạn kết nghĩa trung thành, dũng cảm, luôn sát cánh cùng Dế Mèn trên mọi chặng đường phiêu lưu.', chapter: 'Chương 3' },
+          { name: 'Chị Cốc', aliases: ['Cốc'], role: 'Nhân vật đối trọng', description: 'Con chim cốc nóng tính, bị Dế Mèn trêu chọc nên trút giận nhầm lên Dế Choắt.', chapter: 'Chương 1' }
+        ],
+        locations: [
+          { name: 'Bãi cỏ ven đê', description: 'Nơi Dế Mèn sinh sống thời niên thiếu, cạnh hang của Dế Choắt.', significance: 'Bối cảnh khởi đầu nơi xảy ra bài học đường đời đầu tiên.' },
+          { name: 'Đầm nước của Xén Tóc và Cóc', description: 'Vùng đầm lầy nguy hiểm trong hành trình khám phá thế giới.', significance: 'Thử thách bản lĩnh và sự gắn kết giữa Dế Mèn với Dế Trũi.' }
+        ],
+        timeline: [
+          { chapter: 'Chương 1', title: 'Trêu chọc Chị Cốc', summary: 'Dế Mèn bày trò trêu Chị Cốc rồi trốn vào hang, khiến Dế Choắt bị vạ lây và qua đời.', characters: ['Dế Mèn', 'Dế Choắt', 'Chị Cốc'] },
+          { chapter: 'Chương 2', title: 'Bắt đầu cuộc phiêu lưu', summary: 'Rời khỏi quê nhà, Dế Mèn dấn thân ra thế giới rộng lớn để mở mang hiểu biết.', characters: ['Dế Mèn'] },
+          { chapter: 'Chương 3', title: 'Kết nghĩa với Dế Trũi', summary: 'Dế Mèn cứu và kết bạn anh em với Dế Trũi, mở đầu chuỗi hành trình cùng nhau.', characters: ['Dế Mèn', 'Dế Trũi'] }
+        ],
+        terms: [
+          { term: 'Bài học đường đời đầu tiên', definition: 'Thông điệp cảnh tỉnh về thói hung hăng, bồng bột không suy nghĩ đến hậu quả cho người khác.', context: 'Lời trăn trối của Dế Choắt.' },
+          { term: 'Thế giới đại đồng', definition: 'Lý tưởng kết nối mọi giống loài cùng sống hòa bình, giúp đỡ lẫn nhau.', context: 'Xuyên suốt nửa sau tác phẩm.' }
+        ],
+        lessons: [],
+        business_models: [],
+        action_items: []
+      };
+
+      updateBadgesAndQuickCard();
+      renderEditor();
+      showToast('Đã nạp dữ liệu mẫu "Dế Mèn Phiêu Lưu Ký"!', 'success');
+    }
+
+    function loadSampleBizBook() {
+      const sampleTitle = 'Sổ tay Quản trị & Chiến lược (Mẫu)';
+      const sampleAuthor = 'Tài liệu minh họa';
+      state.book = {
+        filename: 'so_tay_quan_tri_chien_luoc.pdf (Mẫu)',
+        title: sampleTitle,
+        author: sampleAuthor,
+        fullText: 'Dữ liệu mẫu minh họa cho sách Kinh tế / Quản trị với đầy đủ bài học, từ chuyên ngành, mô hình kinh doanh và hành động cần lưu ý.',
+        chapters: [
+          { title: 'Trang 1–10', text: 'Thiết kế đề xuất giá trị, phân tích lợi thế cạnh tranh và quản trị dòng tiền.' },
+          { title: 'Trang 11–20', text: 'Vận hành tinh gọn, OKRs và kiểm soát rủi ro mở rộng quy mô.' }
+        ]
+      };
+      setLoadedBook(state.book);
+      $('opt-nonfiction').checked = true;
+
+      state.xray = {
+        schema_version: '1.0',
+        generator: 'X-Ray Local Builder (Web)',
+        book_title: sampleTitle,
+        author: sampleAuthor,
+        language: 'vi',
+        generated_at: new Date().toISOString(),
+        summary: 'Tài liệu mẫu minh họa cách X-Ray bóc tách sách kinh tế, quản trị: tập trung vào bài học chiến lược, thuật ngữ tài chính – vận hành, các mô hình kinh doanh/framework phổ biến và danh sách hành động thực tiễn để áp dụng ngay.',
+        themes: [
+          'Tập trung vào lợi thế cạnh tranh bền vững thay vì chạy theo tăng trưởng nóng',
+          'Ra quyết định dựa trên dữ liệu và phản hồi thực tế của khách hàng',
+          'Đồng bộ mục tiêu chiến lược với kỷ luật thực thi ở cấp đội nhóm'
+        ],
+        characters: [],
+        locations: [],
+        timeline: [],
+        lessons: [
+          { title: 'Doanh thu không đồng nghĩa với lợi nhuận và dòng tiền', insight: 'Doanh nghiệp tăng trưởng nhanh vẫn có thể phá sản nếu vốn lưu động bị đóng băng ở tồn kho hoặc công nợ phải thu.', application: 'Theo dõi Cash Conversion Cycle (chu kỳ chuyển đổi tiền mặt) hằng tháng cùng với báo cáo kết quả kinh doanh.', chapter: 'Trang 1–10' },
+          { title: 'Kiểm chứng giả thuyết trước khi mở rộng quy mô', insight: 'Mở rộng một mô hình chưa tìm thấy Product-Market Fit chỉ làm nhân đôi chi phí và tốc độ đốt tiền.', application: 'Đo lường tỷ lệ giữ chân khách hàng (Retention) và mức độ sẵn lòng chi trả trước khi tăng ngân sách marketing.', chapter: 'Trang 11–20' }
+        ],
+        terms: [
+          { term: 'Unit Economics (Kinh tế đơn vị)', definition: 'Phân tích doanh thu và chi phí trực tiếp trên từng đơn vị sản phẩm hoặc từng khách hàng (ví dụ CAC và LTV).', context: 'Chương đánh giá hiệu quả tăng trưởng.' },
+          { term: 'LTV / CAC', definition: 'Tỷ số giữa giá trị vòng đời khách hàng (Lifetime Value) và chi phí thu hút một khách hàng mới (Customer Acquisition Cost).', context: 'Thước đo sức khỏe mô hình kinh doanh dài hạn.' },
+          { term: 'OKRs (Objectives & Key Results)', definition: 'Khung quản trị mục tiêu gắn mục tiêu định tính rõ ràng (Objective) với các kết quả then chốt đo lường được (Key Results).', context: 'Chương thực thi chiến lược đội nhóm.' }
+        ],
+        business_models: [
+          { name: 'Business Model Canvas (9 ô)', structure: 'Đối tác chính, Hoạt động chính, Nguồn lực chính, Đề xuất giá trị, Quan hệ khách hàng, Kênh phân phối, Phân khúc khách hàng, Cơ cấu chi phí, Dòng doanh thu.', when_to_use: 'Khi phác thảo nhanh ý tưởng mới hoặc rà soát sự ăn khớp của mô hình kinh doanh hiện tại.', example: 'Đặt cả 9 ô trên một trang giấy để phát hiện điểm nghẽn giữa kênh phân phối và phân khúc mục tiêu.' },
+          { name: 'Mô hình Freemium / Subscription', structure: 'Cung cấp gói miễn phí giới hạn để thu hút lượng lớn người dùng, chuyển đổi nhóm có nhu cầu cao sang gói trả phí định kỳ.', when_to_use: 'Phù hợp sản phẩm số/SaaS có chi phí phục vụ thêm một người dùng rất thấp.', example: 'Cung cấp tính năng cốt lõi miễn phí, thu phí ở tính năng cộng tác nhóm hoặc dung lượng mở rộng.' }
+        ],
+        action_items: [
+          { action: 'Lập bảng theo dõi CAC, LTV và dòng tiền ròng theo tháng', priority: 'Cao', context: 'Kiểm soát sức khỏe tài chính trước khi mở rộng đội ngũ.', expected_outcome: 'Phát hiện sớm kênh bán hàng kém hiệu quả và rủi ro thiếu hụt tiền mặt.' },
+          { action: 'Chọn tối đa 3 mục tiêu OKR trọng tâm cho quý tới', priority: 'Cao', context: 'Tránh phân tán nguồn lực vào quá nhiều dự án cùng lúc.', expected_outcome: 'Đội ngũ rõ ưu tiên và đo lường được tiến độ hằng tuần.' },
+          { action: 'Phỏng vấn trực tiếp 5 khách hàng rời bỏ dịch vụ', priority: 'Trung bình', context: 'Tìm nguyên nhân gốc rễ thay vì suy đoán nội bộ.', expected_outcome: 'Danh sách cải tiến sản phẩm sát nhu cầu thực tế.' }
+        ]
+      };
+
+      updateBadgesAndQuickCard();
+      renderEditor();
+      showToast('Đã nạp dữ liệu mẫu Kinh tế / Quản trị!', 'success');
+    }
+
+    // ---------- EXTERNAL ENRICHMENT (WIKIPEDIA CACHE + 1-CALL GEMINI GROUNDING) ----------
+    const wikiCache = Storage.get('xray_wiki_cache', {});
+
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function fetchWikiSummary(query, lang = 'vi') {
+      const clean = String(query || '').replace(/\(.*?\)/g, '').trim();
+      if (!clean || clean.length < 2) return null;
+      const cacheKey = `${lang}:${clean.toLowerCase()}`;
+      if (Object.prototype.hasOwnProperty.call(wikiCache, cacheKey)) {
+        return wikiCache[cacheKey];
+      }
+
+      const tryLangs = lang === 'en' ? ['en', 'vi'] : ['vi', 'en'];
+      for (const l of tryLangs) {
+        try {
+          const url = `https://${l}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(clean)}`;
+          const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data && data.extract && data.type !== 'disambiguation') {
+            const entry = {
+              extract: data.extract.slice(0, 320),
+              url: data.content_urls?.desktop?.page || `https://${l}.wikipedia.org/wiki/${encodeURIComponent(clean)}`,
+              source: `Wikipedia (${l.toUpperCase()})`
+            };
+            wikiCache[cacheKey] = entry;
+            Storage.set('xray_wiki_cache', wikiCache);
+            return entry;
+          }
+        } catch {
+          // continue to next language
+        }
+      }
+      wikiCache[cacheKey] = null;
+      Storage.set('xray_wiki_cache', wikiCache);
+      return null;
+    }
+
+    async function enrichWithWikipedia(maxItems = 10, silent = false) {
+      if (!hasXrayData()) {
+        if (!silent) showToast('Chưa có dữ liệu X-Ray để tra cứu.', 'warning');
+        return 0;
+      }
+      const lang = $('opt-language')?.value === 'en' ? 'en' : 'vi';
+      const candidates = [];
+
+      // Prioritize specialized terms, business models, then characters
+      state.xray.terms.forEach((t) => {
+        if (!t.external_info && t.term) candidates.push({ item: t, query: t.term });
+      });
+      state.xray.business_models.forEach((m) => {
+        if (!m.external_info && m.name) candidates.push({ item: m, query: m.name });
+      });
+      state.xray.characters.forEach((c) => {
+        if (!c.external_info && c.name) candidates.push({ item: c, query: c.name });
+      });
+
+      const batch = candidates.slice(0, Math.max(1, maxItems));
+      if (!batch.length) {
+        if (!silent) showToast('Tất cả mục đã được bổ sung hoặc không có mục mới để tra.', 'info');
+        return 0;
+      }
+
+      if (!silent) showToast(`Đang tra Wikipedia cho ${batch.length} mục (0 tốn quota AI)...`, 'info');
+      let enrichedCount = 0;
+      const srcUrls = new Set((state.xray.external_sources || []).map((s) => s.url));
+      if (!Array.isArray(state.xray.external_sources)) state.xray.external_sources = [];
+
+      for (const target of batch) {
+        const info = await fetchWikiSummary(target.query, lang);
+        if (info) {
+          target.item.external_info = info.extract;
+          target.item.source_url = info.url;
+          target.item.source_label = info.source;
+          if (!srcUrls.has(info.url)) {
+            state.xray.external_sources.push({
+              title: target.query,
+              url: info.url,
+              provider: info.source
+            });
+            srcUrls.add(info.url);
+          }
+          enrichedCount++;
+        }
+      }
+
+      renderEditor();
+      if (!silent) {
+        showToast(enrichedCount > 0 ? `Đã bổ sung ${enrichedCount}/${batch.length} mục từ Wikipedia!` : 'Không tìm thấy trang Wikipedia khớp.', enrichedCount > 0 ? 'success' : 'info');
+      }
+      return enrichedCount;
+    }
+
+    async function enrichWithGeminiSearch(silent = false) {
+      if (!hasXrayData()) {
+        if (!silent) showToast('Chưa có dữ liệu X-Ray để mở rộng.', 'warning');
+        return;
+      }
+      if (state.config.provider !== 'gemini') {
+        if (!silent) showToast('Google Search Grounding chỉ khả dụng khi chọn nhà cung cấp Google Gemini.', 'warning');
+        return;
+      }
+      if (!state.config.apiKey.trim()) {
+        if (!silent) showToast('Chưa nhập Gemini API key.', 'warning');
+        return;
+      }
+
+      const topTerms = state.xray.terms.slice(0, 5).map((t) => t.term);
+      const topModels = state.xray.business_models.slice(0, 4).map((m) => m.name);
+      const topLessons = state.xray.lessons.slice(0, 3).map((l) => l.title);
+      const topics = [...topModels, ...topTerms, ...topLessons].filter(Boolean).slice(0, 8);
+      const bookTitle = state.xray.book_title || state.book.title || 'cuốn sách này';
+      const lang = $('opt-language')?.value === 'en' ? 'English' : 'tiếng Việt';
+
+      if (!silent) showToast('Đang gọi 1 lần Gemini Search Grounding...', 'info');
+      const model = getActiveModel();
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(state.config.apiKey.trim())}`;
+
+      const prompt = `Với cuốn sách "${bookTitle}"${state.xray.author ? ` (${state.xray.author})` : ''}, hãy tra cứu thông tin thực tế đã xác thực từ web để bổ sung ngắn gọn bối cảnh lịch sử/thị trường, cập nhật mới hoặc ví dụ doanh nghiệp thực tế liên quan đến các chủ đề sau: ${topics.join(', ') || bookTitle}.
+Trình bày súc tích tối đa 5 gạch đầu dòng bằng ${lang}. Không lặp lại tóm tắt chung của sách.`;
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.2 }
+        })
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini Search Grounding lỗi (${res.status}): ${errText.slice(0, 220)}`);
+      }
+
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim() || '';
+      const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      if (text) state.xray.external_context = text;
+
+      if (!Array.isArray(state.xray.external_sources)) state.xray.external_sources = [];
+      const seenUrls = new Set(state.xray.external_sources.map((s) => s.url));
+      chunks.forEach((ch) => {
+        const uri = ch?.web?.uri;
+        if (uri && !seenUrls.has(uri)) {
+          state.xray.external_sources.push({
+            title: ch?.web?.title || uri,
+            url: uri,
+            provider: 'Google Search'
+          });
+          seenUrls.add(uri);
+        }
+      });
+
+      renderEditor();
+      if (!silent) showToast('Đã bổ sung bối cảnh & nguồn xác thực từ Google Search (1 lần gọi)!', 'success');
+    }
+
+    async function callLLMWithRetry(systemPrompt, userPrompt, maxRetries = 2) {
+      let attempt = 0;
+      while (true) {
+        try {
+          return await callLLM(systemPrompt, userPrompt);
+        } catch (err) {
+          const isRateLimit = /429|quota|RESOURCE_EXHAUSTED|rate limit/i.test(String(err.message || ''));
+          if (isRateLimit && attempt < maxRetries && !state.abortFlag) {
+            attempt++;
+            const waitSec = attempt * 10;
+            addLog(`Chạm giới hạn tốc độ (429). Tự động chờ ${waitSec}s rồi thử lại (lần ${attempt}/${maxRetries})...`);
+            await sleep(waitSec * 1000);
+            continue;
+          }
+          throw err;
+        }
+      }
+    }
+
+    // ---------- AI API CALLER ----------
+    function getActiveModel() {
+      const custom = (state.config.customModel || '').trim();
+      if (custom) return custom;
+      return state.config.model || PROVIDERS[state.config.provider].models[0].id;
+    }
+
+    async function callLLM(systemPrompt, userPrompt) {
+      const provider = state.config.provider;
+      const apiKey = (state.config.apiKey || '').trim();
+      const model = getActiveModel();
+      if (!apiKey) {
+        throw new Error('Chưa nhập API key. Vào mục "API & Cấu hình" để dán key miễn phí.');
+      }
+
+      if (provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Gemini API lỗi (${res.status}): ${errText.slice(0, 220)}`);
+        }
+        const data = await res.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (!text) throw new Error('Gemini không trả về nội dung.');
+        return text;
+      }
+
+      // Groq or OpenRouter (OpenAI-compatible)
+      const url = provider === 'groq'
+        ? 'https://api.groq.com/openai/v1/chat/completions'
+        : 'https://openrouter.ai/api/v1/chat/completions';
+
+      const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      };
+      if (provider === 'openrouter') {
+        headers['X-Title'] = 'X-Ray Local Builder';
+      }
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ],
+          response_format: { type: 'json_object' }
+        })
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`${provider.toUpperCase()} lỗi (${res.status}): ${errText.slice(0, 220)}`);
+      }
+      const data = await res.json();
+      const text = data.choices?.[0]?.message?.content || '';
+      if (!text) throw new Error(`${provider.toUpperCase()} không trả về nội dung.`);
+      return text;
+    }
+
+    function safeParseJson(rawText) {
+      let s = String(rawText || '').trim();
+      // Remove markdown fences if model wrapped JSON
+      s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const start = s.indexOf('{');
+      const end = s.lastIndexOf('}');
+      if (start !== -1 && end !== -1 && end > start) {
+        s = s.slice(start, end + 1);
+      }
+      return JSON.parse(s);
+    }
+
+    function mergeXrayChunk(target, chunk) {
+      if (!chunk || typeof chunk !== 'object') return;
+      if (chunk.summary) {
+        target.summary = target.summary
+          ? `${target.summary}\n${chunk.summary}`
+          : chunk.summary;
+      }
+      if (Array.isArray(chunk.themes)) {
+        const seen = new Set(target.themes.map((t) => t.toLowerCase().trim()));
+        chunk.themes.forEach((t) => {
+          const val = String(t || '').trim();
+          if (val && !seen.has(val.toLowerCase())) {
+            target.themes.push(val);
+            seen.add(val.toLowerCase());
+          }
+        });
+      }
+      if (Array.isArray(chunk.characters)) {
+        chunk.characters.forEach((c) => {
+          if (!c || !c.name) return;
+          const key = c.name.toLowerCase().trim();
+          const existing = target.characters.find((x) => x.name.toLowerCase().trim() === key);
+          if (existing) {
+            if (c.description && c.description.length > (existing.description || '').length) {
+              existing.description = c.description;
+            }
+            if (c.role && !existing.role) existing.role = c.role;
+            if (Array.isArray(c.aliases)) {
+              const aSet = new Set([...(existing.aliases || []), ...c.aliases].filter(Boolean));
+              existing.aliases = Array.from(aSet);
+            }
+          } else {
+            target.characters.push({
+              name: String(c.name).trim(),
+              aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : [],
+              role: String(c.role || 'Nhân vật').trim(),
+              description: String(c.description || '').trim(),
+              chapter: String(c.chapter || '').trim()
+            });
+          }
+        });
+      }
+      if (Array.isArray(chunk.locations)) {
+        chunk.locations.forEach((l) => {
+          if (!l || !l.name) return;
+          const key = l.name.toLowerCase().trim();
+          const existing = target.locations.find((x) => x.name.toLowerCase().trim() === key);
+          if (existing) {
+            if (l.description && l.description.length > (existing.description || '').length) existing.description = l.description;
+            if (l.significance && !existing.significance) existing.significance = l.significance;
+          } else {
+            target.locations.push({
+              name: String(l.name).trim(),
+              description: String(l.description || '').trim(),
+              significance: String(l.significance || '').trim()
+            });
+          }
+        });
+      }
+      if (Array.isArray(chunk.timeline)) {
+        chunk.timeline.forEach((ev) => {
+          if (!ev || (!ev.title && !ev.summary)) return;
+          target.timeline.push({
+            chapter: String(ev.chapter || '').trim(),
+            title: String(ev.title || 'Sự kiện').trim(),
+            summary: String(ev.summary || '').trim(),
+            characters: Array.isArray(ev.characters) ? ev.characters.map(String) : []
+          });
+        });
+      }
+      if (Array.isArray(chunk.terms)) {
+        chunk.terms.forEach((tm) => {
+          if (!tm || !tm.term) return;
+          const key = tm.term.toLowerCase().trim();
+          if (!target.terms.some((x) => x.term.toLowerCase().trim() === key)) {
+            target.terms.push({
+              term: String(tm.term).trim(),
+              definition: String(tm.definition || '').trim(),
+              context: String(tm.context || '').trim()
+            });
+          }
+        });
+      }
+      if (Array.isArray(chunk.lessons)) {
+        chunk.lessons.forEach((ls) => {
+          if (!ls || (!ls.title && !ls.insight)) return;
+          const key = String(ls.title || ls.insight).toLowerCase().trim();
+          if (!target.lessons.some((x) => String(x.title || x.insight).toLowerCase().trim() === key)) {
+            target.lessons.push({
+              title: String(ls.title || 'Bài học').trim(),
+              insight: String(ls.insight || '').trim(),
+              application: String(ls.application || '').trim(),
+              chapter: String(ls.chapter || '').trim()
+            });
+          }
+        });
+      }
+      if (Array.isArray(chunk.business_models)) {
+        chunk.business_models.forEach((bm) => {
+          if (!bm || !bm.name) return;
+          const key = String(bm.name).toLowerCase().trim();
+          if (!target.business_models.some((x) => x.name.toLowerCase().trim() === key)) {
+            target.business_models.push({
+              name: String(bm.name).trim(),
+              structure: String(bm.structure || '').trim(),
+              when_to_use: String(bm.when_to_use || '').trim(),
+              example: String(bm.example || '').trim()
+            });
+          }
+        });
+      }
+      if (Array.isArray(chunk.action_items)) {
+        chunk.action_items.forEach((ai) => {
+          if (!ai || !ai.action) return;
+          const key = String(ai.action).toLowerCase().trim();
+          if (!target.action_items.some((x) => x.action.toLowerCase().trim() === key)) {
+            target.action_items.push({
+              action: String(ai.action).trim(),
+              priority: String(ai.priority || 'Trung bình').trim(),
+              context: String(ai.context || '').trim(),
+              expected_outcome: String(ai.expected_outcome || '').trim()
+            });
+          }
+        });
+      }
+    }
+
+    async function startProcessing() {
+      if (state.isProcessing) return;
+      const text = (state.book.fullText || '').trim();
+      if (!text || text.length < 40) {
+        showToast('Hãy tải file sách (.epub, .txt, .md) hoặc dán nội dung trước.', 'warning');
+        return;
+      }
+      if (!state.config.apiKey.trim()) {
+        showToast('Chưa nhập API key miễn phí. Đang mở mục Cấu hình API...', 'warning');
+        switchView('settings');
+        return;
+      }
+
+      const title = $('input-book-title').value.trim() || state.book.title || 'Chưa rõ tên';
+      const author = $('input-book-author').value.trim() || state.book.author || '';
+      const lang = $('opt-language').value;
+      const depth = $('opt-depth').value;
+      const chunkSize = parseInt($('opt-chunk-size').value, 10) || 24000;
+      const maxChunks = Math.max(1, parseInt($('opt-max-chunks').value, 10) || 15);
+      const nonfiction = $('opt-nonfiction').checked;
+      const autoPush = $('opt-auto-push').checked;
+      const enrichWiki = $('opt-enrich-wiki').checked;
+      const enrichSearch = $('opt-enrich-search').checked;
+      const rateDelaySec = parseInt($('opt-rate-delay').value, 10) || 0;
+      const wikiLimit = Math.max(1, parseInt($('opt-wiki-limit').value, 10) || 10);
+
+      const chunks = chunkText(text, chunkSize).slice(0, maxChunks);
+      state.isProcessing = true;
+      state.abortFlag = false;
+
+      $('btn-start-process').disabled = true;
+      $('btn-stop-process').classList.remove('hidden');
+      $('progress-box').classList.remove('hidden');
+      $('process-log').innerHTML = '';
+      $('progress-bar').style.width = '5%';
+      $('progress-percent').textContent = '5%';
+
+      const result = {
+        schema_version: '1.0',
+        generator: 'X-Ray Local Builder (Web)',
+        book_title: title,
+        author,
+        language: lang === 'auto' ? 'auto' : lang,
+        generated_at: new Date().toISOString(),
+        summary: '',
+        themes: [],
+        characters: [],
+        locations: [],
+        timeline: [],
+        lessons: [],
+        terms: [],
+        business_models: [],
+        action_items: []
+      };
+
+      const langInstruction = lang === 'vi'
+        ? 'Trả lời HOÀN TOÀN bằng tiếng Việt tự nhiên, súc tích.'
+        : lang === 'en'
+          ? 'Respond strictly in clear, concise English.'
+          : 'Respond in the same language as the book excerpt.';
+
+      const depthInstruction = depth === 'fast'
+        ? 'Keep descriptions short (1 sentence each). Extract only major items.'
+        : depth === 'deep'
+          ? 'Provide rich, informative descriptions, aliases, roles, and clear relationships/context.'
+          : 'Provide balanced, Kindle X-Ray style summaries (2 concise sentences per item).';
+
+      const sysPrompt = `You are an expert book analyst building structured X-Ray metadata for KOReader.
+${langInstruction}
+${depthInstruction}
+${nonfiction ? 'This is an economics, business, or management book: strongly prioritize extracting actionable lessons ("lessons"), specialized industry jargon ("terms"), business models/frameworks ("business_models"), and practical activities/action items to pay attention to ("action_items"). Leave "characters", "locations", and "timeline" empty if the book is purely analytical.' : 'Also extract "lessons", specialized "terms", "business_models", and "action_items" whenever present in the excerpt.'}
+Return ONLY valid JSON matching exactly this schema:
+{
+  "summary": "Brief summary of this chunk/section",
+  "themes": ["theme 1", "theme 2"],
+  "characters": [{"name": "", "aliases": [""], "role": "", "description": "", "chapter": ""}],
+  "locations": [{"name": "", "description": "", "significance": ""}],
+  "timeline": [{"chapter": "", "title": "", "summary": "", "characters": [""]}],
+  "lessons": [{"title": "", "insight": "", "application": "", "chapter": ""}],
+  "terms": [{"term": "", "definition": "", "context": ""}],
+  "business_models": [{"name": "", "structure": "", "when_to_use": "", "example": ""}],
+  "action_items": [{"action": "", "priority": "Cao | Trung bình | Thấp", "context": "", "expected_outcome": ""}]
+}`;
+
+      addLog(`Bắt đầu xử lý "${title}" (${chunks.length} đoạn, model: ${getActiveModel()})`);
+
+      try {
+        for (let i = 0; i < chunks.length; i++) {
+          if (state.abortFlag) {
+            addLog('Đã dừng theo yêu cầu người dùng.');
+            break;
+          }
+          const pct = Math.round(((i + 0.2) / chunks.length) * 85);
+          $('progress-label').textContent = `Đang phân tích đoạn ${i + 1}/${chunks.length}...`;
+          $('progress-bar').style.width = `${pct}%`;
+          $('progress-percent').textContent = `${pct}%`;
+          addLog(`Gửi đoạn ${i + 1}/${chunks.length} (${chunks[i].length.toLocaleString('vi-VN')} ký tự)...`);
+
+          const knownChars = result.characters.slice(0, 25).map((c) => c.name).join(', ');
+          const userPrompt = `Book: "${title}"${author ? ` by ${author}` : ''}
+Chunk ${i + 1} of ${chunks.length}.
+${knownChars ? `Already known characters (keep consistent names): ${knownChars}` : ''}
+
+Excerpt:
+"""
+${chunks[i]}
+"""`;
+
+          const rawReply = await callLLMWithRetry(sysPrompt, userPrompt);
+          const parsedChunk = safeParseJson(rawReply);
+          mergeXrayChunk(result, parsedChunk);
+          addLog(`Xong đoạn ${i + 1}: ${result.lessons.length} bài học, ${result.terms.length} từ chuyên ngành, ${result.business_models.length} mô hình KD, ${result.action_items.length} hành động, ${result.characters.length} nhân vật.`);
+
+          if (i < chunks.length - 1 && rateDelaySec > 0 && !state.abortFlag) {
+            await sleep(rateDelaySec * 1000);
+          }
+        }
+
+        // Consolidate overall summary if multiple chunks
+        if (!state.abortFlag && chunks.length > 1 && result.summary.length > 500) {
+          $('progress-label').textContent = 'Đang tổng hợp tóm tắt toàn sách...';
+          $('progress-bar').style.width = '92%';
+          $('progress-percent').textContent = '92%';
+          addLog('Đang rút gọn & tổng hợp phần tóm tắt toàn sách...');
+          try {
+            const synthReply = await callLLM(
+              `Synthesize a cohesive, concise book summary and 3-5 core themes from chunk summaries. ${langInstruction} Return ONLY valid JSON: {"summary": "...", "themes": ["..."]}`,
+              `Book: "${title}"\nChunk summaries:\n${result.summary.slice(0, 20000)}`
+            );
+            const synth = safeParseJson(synthReply);
+            if (synth.summary) result.summary = synth.summary;
+            if (Array.isArray(synth.themes) && synth.themes.length) result.themes = synth.themes;
+          } catch (e) {
+            addLog(`Bỏ qua bước tổng hợp phụ: ${e.message}`);
+          }
+        }
+
+        state.xray = result;
+
+        // Post-processing external enrichment (quota-friendly)
+        if (!state.abortFlag && enrichWiki) {
+          $('progress-label').textContent = 'Đang tra Wikipedia (0 tốn quota AI)...';
+          addLog(`Đang tra cứu Wikipedia miễn phí (tối đa ${wikiLimit} mục, có cache)...`);
+          const found = await enrichWithWikipedia(wikiLimit, true);
+          addLog(`Đã bổ sung ${found} mục từ Wikipedia.`);
+        }
+
+        if (!state.abortFlag && enrichSearch && state.config.provider === 'gemini') {
+          $('progress-label').textContent = 'Đang bổ sung bối cảnh từ Google Search (1 lần gọi)...';
+          addLog('Gọi 1 lần Gemini Search Grounding gộp cho các chủ đề chính...');
+          try {
+            await enrichWithGeminiSearch(true);
+            addLog('Đã bổ sung bối cảnh & nguồn xác thực từ Google Search.');
+          } catch (e) {
+            addLog(`Bỏ qua Search Grounding (tiết kiệm quota / lỗi): ${e.message}`);
+          }
+        }
+
+        updateBadgesAndQuickCard();
+        renderEditor();
+
+        $('progress-label').textContent = state.abortFlag ? 'Đã dừng (đã lưu dữ liệu tạm)' : 'Hoàn tất!';
+        $('progress-bar').style.width = '100%';
+        $('progress-percent').textContent = '100%';
+        showToast('Đã tạo xong dữ liệu X-Ray!', 'success');
+
+        if (autoPush && !state.abortFlag) {
+          addLog('Đang tự động push lên GitHub...');
+          await pushToGitHub();
+        }
+      } catch (err) {
+        console.error(err);
+        addLog(`LỖI: ${err.message}`);
+        showToast(err.message, 'error');
+      } finally {
+        state.isProcessing = false;
+        $('btn-start-process').disabled = false;
+        $('btn-stop-process').classList.add('hidden');
+      }
+    }
+
+    // ---------- GITHUB PUSH ----------
+    async function githubRequest(path, options = {}) {
+      const token = (state.gh.token || '').trim();
+      const headers = {
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(options.headers || {})
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`https://api.github.com${path}`, { ...options, headers });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`GitHub API (${res.status}): ${txt.slice(0, 200)}`);
+      }
+      return res.json();
+    }
+
+    async function pushSingleFile(repo, branch, filePath, content, commitMessage) {
+      let sha = undefined;
+      try {
+        const existing = await githubRequest(`/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`);
+        if (existing && existing.sha) sha = existing.sha;
+      } catch {
+        // File does not exist yet — fine
+      }
+      const body = {
+        message: commitMessage,
+        content: utf8ToBase64(content),
+        branch
+      };
+      if (sha) body.sha = sha;
+      return githubRequest(`/repos/${repo}/contents/${filePath}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }
+
+    async function pushToGitHub() {
+      if (!hasXrayData()) {
+        showToast('Chưa có dữ liệu X-Ray để push!', 'warning');
+        return;
+      }
+      const { token, repo, branch, folder, format, useSdr } = state.gh;
+      if (!token.trim() || !repo.trim() || !repo.includes('/')) {
+        showToast('Vui lòng nhập đầy đủ GitHub Token và repo (owner/repo).', 'warning');
+        switchView('github');
+        return;
+      }
+
+      const bookSlug = slugify(state.xray.book_title || state.book.title || 'book');
+      const cleanFolder = (folder || '').replace(/^\/+|\/+$/g, '');
+      const baseDir = useSdr
+        ? `${cleanFolder ? cleanFolder + '/' : ''}${bookSlug}.sdr`
+        : `${cleanFolder ? cleanFolder + '/' : ''}${bookSlug}`;
+
+      const targets = [];
+      if (format === 'json' || format === 'both') {
+        targets.push({ path: `${baseDir}/xray_cache.json`, content: getJsonString() });
+      }
+      if (format === 'lua' || format === 'both') {
+        targets.push({ path: `${baseDir}/xray_cache.lua`, content: getLuaString() });
+      }
+
+      showToast(`Đang push ${targets.length} file lên ${repo}...`, 'info');
+      try {
+        const uploadedUrls = [];
+        for (const t of targets) {
+          const res = await pushSingleFile(
+            repo.trim(),
+            (branch || 'main').trim(),
+            t.path,
+            t.content,
+            `Update X-Ray cache for ${state.xray.book_title || bookSlug}`
+          );
+          if (res?.content?.html_url) uploadedUrls.push(res.content.html_url);
+        }
+
+        state.pushHistory.unshift({
+          time: new Date().toLocaleString('vi-VN'),
+          book: state.xray.book_title || bookSlug,
+          repo: repo.trim(),
+          path: baseDir,
+          url: uploadedUrls[0] || `https://github.com/${repo.trim()}`
+        });
+        state.pushHistory = state.pushHistory.slice(0, 12);
+        Storage.set('xray_push_history', state.pushHistory);
+        renderPushHistory();
+        showToast('Đã push thành công lên GitHub!', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(`Push thất bại: ${err.message}`, 'error');
+      }
+    }
+
+    function renderPushHistory() {
+      const box = $('gh-history');
+      if (!state.pushHistory.length) {
+        box.innerHTML = '<p>Chưa có lần push nào trong phiên này.</p>';
+        return;
+      }
+      box.innerHTML = state.pushHistory.map((h) => `
+        <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-medium text-slate-800 truncate">${escapeHtml(h.book)}</div>
+            <div class="text-[11px] text-slate-500 font-mono-code truncate">${escapeHtml(h.repo)}/${escapeHtml(h.path)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(h.time)}</div>
+          </div>
+          <a href="${escapeHtml(h.url)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:text-indigo-800 shrink-0 text-[11px] font-medium">Mở ↗</a>
+        </div>
+      `).join('');
+    }
+
+    function updateGitCmdPreview() {
+      const repo = state.gh.repo.trim() || 'username/koreader-xray';
+      const branch = state.gh.branch.trim() || 'main';
+      const folder = (state.gh.folder || 'xray_data').replace(/^\/+|\/+$/g, '');
+      const slug = slugify(state.xray.book_title || state.book.title || 'ten-sach');
+      $('git-cmd-preview').textContent =
+`# Kéo dữ liệu mới nhất về máy
+git clone -b ${branch} https://github.com/${repo}.git
+# hoặc cập nhật:
+cd $(basename ${repo}) && git pull
+
+# Chép file nguồn vào thư mục .sdr cạnh file sách trên KOReader:
+cp ${folder}/${slug}.sdr/xray_cache.* "/đường_dẫn_sách/${slug}.sdr/"`;
+    }
+
+    // ---------- EDITOR RENDERING ----------
+    function updateBadgesAndQuickCard() {
+      const x = state.xray;
+      const total = x.characters.length + x.locations.length + x.timeline.length + x.lessons.length + x.terms.length + x.business_models.length + x.action_items.length;
+      const badge = $('nav-count-badge');
+      badge.textContent = total;
+      badge.classList.toggle('hidden', total === 0);
+
+      if (hasXrayData()) {
+        $('quick-result-card').classList.remove('hidden');
+        $('quick-result-summary').textContent = `${x.lessons.length} bài học • ${x.terms.length} từ chuyên ngành • ${x.business_models.length} mô hình KD • ${x.action_items.length} hành động • ${x.characters.length} nhân vật`;
+      } else {
+        $('quick-result-card').classList.add('hidden');
+      }
+    }
+
+    function renderEditor() {
+      const x = state.xray;
+      $('editor-book-title').textContent = x.book_title || state.book.title || 'Chưa có dữ liệu X-Ray';
+      $('editor-book-meta').textContent = hasXrayData()
+        ? `${x.author ? x.author + ' • ' : ''}Cập nhật: ${x.generated_at ? new Date(x.generated_at).toLocaleString('vi-VN') : 'Vừa xong'}`
+        : 'Hãy tải sách và chạy AI hoặc nạp dữ liệu mẫu để xem trước.';
+
+      $('cnt-chars').textContent = `(${x.characters.length})`;
+      $('cnt-locs').textContent = `(${x.locations.length})`;
+      $('cnt-events').textContent = `(${x.timeline.length})`;
+      $('cnt-lessons').textContent = `(${x.lessons.length})`;
+      $('cnt-terms').textContent = `(${x.terms.length})`;
+      $('cnt-models').textContent = `(${x.business_models.length})`;
+      $('cnt-actions').textContent = `(${x.action_items.length})`;
+
+      $('edit-summary').value = x.summary || '';
+      $('edit-themes').value = (x.themes || []).join('\n');
+
+      // Render external context & verified sources
+      const extBox = $('external-context-box');
+      const hasExtCtx = Boolean(x.external_context && x.external_context.trim());
+      const hasExtSrc = Array.isArray(x.external_sources) && x.external_sources.length > 0;
+      if (hasExtCtx || hasExtSrc) {
+        extBox.innerHTML = `
+          ${hasExtCtx ? `<div class="whitespace-pre-line text-slate-700 leading-relaxed">${escapeHtml(x.external_context)}</div>` : ''}
+          ${hasExtSrc ? `
+            <div class="${hasExtCtx ? 'pt-2 border-t border-slate-200' : ''}">
+              <div class="text-[11px] font-semibold text-slate-600 mb-1.5">Nguồn tham khảo (${x.external_sources.length}):</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${x.external_sources.map((src) => `
+                  <a href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 text-[11px] text-indigo-700">
+                    <span>${escapeHtml(src.title)}</span>
+                    <span class="text-slate-400">(${escapeHtml(src.provider || 'Web')})</span>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+      } else {
+        extBox.innerHTML = '<p class="text-slate-400">Chưa có dữ liệu mở rộng từ bên ngoài. Bạn có thể bấm <strong>Tra Wikipedia (0 quota)</strong> hoặc <strong>Bổ sung Search (1 call)</strong> phía trên.</p>';
+      }
+
+      // Characters
+      const q = ($('search-characters').value || '').toLowerCase().trim();
+      const filteredChars = x.characters
+        .map((c, idx) => ({ c, idx }))
+        .filter(({ c }) => !q || `${c.name} ${c.role} ${c.description} ${(c.aliases || []).join(' ')}`.toLowerCase().includes(q));
+
+      $('list-characters').innerHTML = filteredChars.length
+        ? filteredChars.map(({ c, idx }) => `
+          <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h4 class="text-sm font-bold text-slate-900">${escapeHtml(c.name)}</h4>
+                <div class="flex flex-wrap gap-1.5 mt-0.5">
+                  ${c.role ? `<span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">${escapeHtml(c.role)}</span>` : ''}
+                  ${c.chapter ? `<span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">${escapeHtml(c.chapter)}</span>` : ''}
+                </div>
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button data-edit="characters:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del="characters:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(c.description)}</p>
+            ${c.aliases && c.aliases.length ? `<p class="text-[11px] text-slate-400">Tên khác: ${escapeHtml(c.aliases.join(', '))}</p>` : ''}
+            ${c.external_info ? `<p class="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-lg px-2 py-1 mt-1"><strong>Mở rộng (${escapeHtml(c.source_label || 'Web')}):</strong> ${escapeHtml(c.external_info)} ${c.source_url ? `<a href="${escapeHtml(c.source_url)}" target="_blank" rel="noopener noreferrer" class="underline text-emerald-900 ml-1">Nguồn ↗</a>` : ''}</p>` : ''}
+          </div>
+        `).join('')
+        : '<div class="col-span-full text-xs text-slate-400 py-6 text-center">Chưa có nhân vật nào.</div>';
+
+      // Locations
+      $('list-locations').innerHTML = x.locations.length
+        ? x.locations.map((l, idx) => `
+          <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60 space-y-1">
+            <div class="flex items-start justify-between gap-2">
+              <h4 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5 text-emerald-600"></i>${escapeHtml(l.name)}
+              </h4>
+              <div class="flex gap-1 shrink-0">
+                <button data-edit="locations:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del="locations:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600">${escapeHtml(l.description)}</p>
+            ${l.significance ? `<p class="text-[11px] text-slate-500"><em>Ý nghĩa:</em> ${escapeHtml(l.significance)}</p>` : ''}
+          </div>
+        `).join('')
+        : '<div class="col-span-full text-xs text-slate-400 py-6 text-center">Chưa có địa điểm nào.</div>';
+
+      // Timeline
+      $('list-timeline').innerHTML = x.timeline.length
+        ? x.timeline.map((ev, idx) => `
+          <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60 flex items-start justify-between gap-3">
+            <div class="space-y-1 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${ev.chapter ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${escapeHtml(ev.chapter)}</span>` : ''}
+                <h4 class="text-sm font-bold text-slate-900">${escapeHtml(ev.title)}</h4>
+              </div>
+              <p class="text-xs text-slate-600">${escapeHtml(ev.summary)}</p>
+              ${ev.characters && ev.characters.length ? `<p class="text-[11px] text-slate-400">Liên quan: ${escapeHtml(ev.characters.join(', '))}</p>` : ''}
+            </div>
+            <div class="flex gap-1 shrink-0">
+              <button data-edit="timeline:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+              <button data-del="timeline:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            </div>
+          </div>
+        `).join('')
+        : '<div class="text-xs text-slate-400 py-6 text-center">Chưa có sự kiện nào.</div>';
+
+      // Lessons
+      $('list-lessons').innerHTML = x.lessons.length
+        ? x.lessons.map((ls, idx) => `
+          <div class="border border-amber-200 rounded-xl p-3.5 bg-amber-50/40 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h4 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-600 shrink-0"></i>${escapeHtml(ls.title)}
+                </h4>
+                ${ls.chapter ? `<span class="inline-block mt-0.5 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${escapeHtml(ls.chapter)}</span>` : ''}
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button data-edit="lessons:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del="lessons:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(ls.insight)}</p>
+            ${ls.application ? `<p class="text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2 py-1"><strong>Áp dụng:</strong> ${escapeHtml(ls.application)}</p>` : ''}
+          </div>
+        `).join('')
+        : '<div class="col-span-full text-xs text-slate-400 py-6 text-center">Chưa có bài học nào.</div>';
+
+      // Business Models
+      $('list-business_models').innerHTML = x.business_models.length
+        ? x.business_models.map((bm, idx) => `
+          <div class="border border-indigo-200 rounded-xl p-3.5 bg-indigo-50/30 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <h4 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>${escapeHtml(bm.name)}
+              </h4>
+              <div class="flex gap-1 shrink-0">
+                <button data-edit="business_models:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del="business_models:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-700 leading-relaxed"><strong>Cấu trúc:</strong> ${escapeHtml(bm.structure)}</p>
+            ${bm.when_to_use ? `<p class="text-[11px] text-slate-600"><strong>Khi nào dùng:</strong> ${escapeHtml(bm.when_to_use)}</p>` : ''}
+            ${bm.example ? `<p class="text-[11px] text-indigo-800 bg-white/80 border border-indigo-100 rounded-lg px-2 py-1"><strong>Ví dụ:</strong> ${escapeHtml(bm.example)}</p>` : ''}
+            ${bm.external_info ? `<p class="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-lg px-2 py-1 mt-1"><strong>Mở rộng (${escapeHtml(bm.source_label || 'Web')}):</strong> ${escapeHtml(bm.external_info)} ${bm.source_url ? `<a href="${escapeHtml(bm.source_url)}" target="_blank" rel="noopener noreferrer" class="underline text-emerald-900 ml-1">Nguồn ↗</a>` : ''}</p>` : ''}
+          </div>
+        `).join('')
+        : '<div class="col-span-full text-xs text-slate-400 py-6 text-center">Chưa có mô hình kinh doanh / framework nào.</div>';
+
+      // Action Items
+      $('list-action_items').innerHTML = x.action_items.length
+        ? x.action_items.map((ai, idx) => {
+            const pColor = /cao/i.test(ai.priority)
+              ? 'bg-rose-100 text-rose-800'
+              : /thấp/i.test(ai.priority)
+                ? 'bg-slate-200 text-slate-700'
+                : 'bg-sky-100 text-sky-800';
+            return `
+              <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60 flex items-start justify-between gap-3">
+                <div class="space-y-1 min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${pColor}">Ưu tiên: ${escapeHtml(ai.priority || 'Trung bình')}</span>
+                    <h4 class="text-sm font-bold text-slate-900">${escapeHtml(ai.action)}</h4>
+                  </div>
+                  ${ai.context ? `<p class="text-xs text-slate-600"><strong>Bối cảnh / Lưu ý:</strong> ${escapeHtml(ai.context)}</p>` : ''}
+                  ${ai.expected_outcome ? `<p class="text-[11px] text-emerald-700"><strong>Kết quả kỳ vọng:</strong> ${escapeHtml(ai.expected_outcome)}</p>` : ''}
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button data-edit="action_items:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                  <button data-del="action_items:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<div class="text-xs text-slate-400 py-6 text-center">Chưa có hoạt động / lưu ý thực hành nào.</div>';
+
+      // Terms
+      $('list-terms').innerHTML = x.terms.length
+        ? x.terms.map((tm, idx) => `
+          <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60 space-y-1">
+            <div class="flex items-start justify-between gap-2">
+              <h4 class="text-sm font-bold text-slate-900">${escapeHtml(tm.term)}</h4>
+              <div class="flex gap-1 shrink-0">
+                <button data-edit="terms:${idx}" class="p-1 text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del="terms:${idx}" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600">${escapeHtml(tm.definition)}</p>
+            ${tm.context ? `<p class="text-[11px] text-slate-500"><em>Ngữ cảnh:</em> ${escapeHtml(tm.context)}</p>` : ''}
+            ${tm.external_info ? `<p class="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-lg px-2 py-1 mt-1"><strong>Mở rộng (${escapeHtml(tm.source_label || 'Web')}):</strong> ${escapeHtml(tm.external_info)} ${tm.source_url ? `<a href="${escapeHtml(tm.source_url)}" target="_blank" rel="noopener noreferrer" class="underline text-emerald-900 ml-1">Nguồn ↗</a>` : ''}</p>` : ''}
+          </div>
+        `).join('')
+        : '<div class="col-span-full text-xs text-slate-400 py-6 text-center">Chưa có thuật ngữ / ý chính nào.</div>';
+
+      renderRawPreview();
+      lucide.createIcons();
+    }
+
+    function renderRawPreview() {
+      $('raw-code-preview').textContent = state.rawMode === 'json' ? getJsonString() : getLuaString();
+    }
+
+    // ---------- MODAL EDITING ----------
+    let modalContext = null;
+
+    function openModal(type, idx = -1) {
+      modalContext = { type, idx };
+      const isEdit = idx >= 0;
+      const item = isEdit ? state.xray[type][idx] : {};
+      const titleMap = {
+        characters: isEdit ? 'Sửa nhân vật' : 'Thêm nhân vật',
+        locations: isEdit ? 'Sửa địa điểm' : 'Thêm địa điểm',
+        timeline: isEdit ? 'Sửa sự kiện' : 'Thêm sự kiện',
+        lessons: isEdit ? 'Sửa bài học' : 'Thêm bài học',
+        terms: isEdit ? 'Sửa từ chuyên ngành' : 'Thêm từ chuyên ngành',
+        business_models: isEdit ? 'Sửa mô hình kinh doanh' : 'Thêm mô hình kinh doanh',
+        action_items: isEdit ? 'Sửa hành động lưu ý' : 'Thêm hành động lưu ý'
+      };
+      $('modal-title').textContent = titleMap[type];
+
+      let html = '';
+      const f = (id, label, val, textarea = false) => textarea
+        ? `<div><label class="block text-xs font-medium text-slate-700 mb-1">${label}</label><textarea id="mf-${id}" rows="3" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">${escapeHtml(val || '')}</textarea></div>`
+        : `<div><label class="block text-xs font-medium text-slate-700 mb-1">${label}</label><input id="mf-${id}" type="text" value="${escapeHtml(val || '')}" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" /></div>`;
+
+      if (type === 'characters') {
+        html = f('name', 'Tên nhân vật', item.name)
+          + f('aliases', 'Tên gọi khác (phân tách bằng dấu phẩy)', (item.aliases || []).join(', '))
+          + f('role', 'Vai trò', item.role)
+          + f('chapter', 'Xuất hiện lần đầu / Chương', item.chapter)
+          + f('description', 'Mô tả', item.description, true);
+      } else if (type === 'locations') {
+        html = f('name', 'Tên địa điểm', item.name)
+          + f('description', 'Mô tả', item.description, true)
+          + f('significance', 'Ý nghĩa / vai trò trong truyện', item.significance);
+      } else if (type === 'timeline') {
+        html = f('chapter', 'Chương / Mốc thời gian', item.chapter)
+          + f('title', 'Tiêu đề sự kiện', item.title)
+          + f('summary', 'Tóm tắt sự kiện', item.summary, true)
+          + f('characters', 'Nhân vật liên quan (dấu phẩy)', (item.characters || []).join(', '));
+      } else if (type === 'lessons') {
+        html = f('title', 'Tiêu đề bài học', item.title)
+          + f('chapter', 'Chương / Trang', item.chapter)
+          + f('insight', 'Nội dung cốt lõi', item.insight, true)
+          + f('application', 'Cách áp dụng thực tế', item.application, true);
+      } else if (type === 'terms') {
+        html = f('term', 'Từ chuyên ngành / Thuật ngữ', item.term)
+          + f('definition', 'Giải thích / Định nghĩa', item.definition, true)
+          + f('context', 'Ngữ cảnh / Chương', item.context);
+      } else if (type === 'business_models') {
+        html = f('name', 'Tên mô hình / Framework', item.name)
+          + f('structure', 'Cấu trúc / Thành phần chính', item.structure, true)
+          + f('when_to_use', 'Khi nào nên áp dụng', item.when_to_use)
+          + f('example', 'Ví dụ minh họa', item.example, true);
+      } else if (type === 'action_items') {
+        html = f('action', 'Hành động / Hoạt động cần lưu ý', item.action)
+          + f('priority', 'Mức ưu tiên (Cao / Trung bình / Thấp)', item.priority || 'Trung bình')
+          + f('context', 'Bối cảnh / Điều cần chú ý', item.context, true)
+          + f('expected_outcome', 'Kết quả kỳ vọng', item.expected_outcome);
+      }
+      $('modal-fields').innerHTML = html;
+      $('item-modal').classList.remove('hidden');
+    }
+
+    function saveModal() {
+      if (!modalContext) return;
+      const { type, idx } = modalContext;
+      const gv = (id) => ($(`mf-${id}`)?.value || '').trim();
+      let obj = null;
+
+      if (type === 'characters') {
+        if (!gv('name')) return showToast('Vui lòng nhập tên nhân vật.', 'warning');
+        obj = {
+          name: gv('name'),
+          aliases: gv('aliases').split(',').map((s) => s.trim()).filter(Boolean),
+          role: gv('role'),
+          chapter: gv('chapter'),
+          description: gv('description')
+        };
+      } else if (type === 'locations') {
+        if (!gv('name')) return showToast('Vui lòng nhập tên địa điểm.', 'warning');
+        obj = { name: gv('name'), description: gv('description'), significance: gv('significance') };
+      } else if (type === 'timeline') {
+        if (!gv('title')) return showToast('Vui lòng nhập tiêu đề sự kiện.', 'warning');
+        obj = {
+          chapter: gv('chapter'),
+          title: gv('title'),
+          summary: gv('summary'),
+          characters: gv('characters').split(',').map((s) => s.trim()).filter(Boolean)
+        };
+      } else if (type === 'lessons') {
+        if (!gv('title')) return showToast('Vui lòng nhập tiêu đề bài học.', 'warning');
+        obj = { title: gv('title'), chapter: gv('chapter'), insight: gv('insight'), application: gv('application') };
+      } else if (type === 'terms') {
+        if (!gv('term')) return showToast('Vui lòng nhập từ chuyên ngành.', 'warning');
+        obj = { term: gv('term'), definition: gv('definition'), context: gv('context') };
+      } else if (type === 'business_models') {
+        if (!gv('name')) return showToast('Vui lòng nhập tên mô hình.', 'warning');
+        obj = { name: gv('name'), structure: gv('structure'), when_to_use: gv('when_to_use'), example: gv('example') };
+      } else if (type === 'action_items') {
+        if (!gv('action')) return showToast('Vui lòng nhập hành động cần lưu ý.', 'warning');
+        obj = { action: gv('action'), priority: gv('priority') || 'Trung bình', context: gv('context'), expected_outcome: gv('expected_outcome') };
+      }
+
+      if (idx >= 0) state.xray[type][idx] = obj;
+      else state.xray[type].push(obj);
+
+      $('item-modal').classList.add('hidden');
+      updateBadgesAndQuickCard();
+      renderEditor();
+      showToast('Đã lưu mục.', 'success');
+    }
+
+    // ---------- SETTINGS UI SYNC ----------
+    function renderProviderSettings() {
+      const p = state.config.provider || 'gemini';
+      document.querySelectorAll('.provider-card').forEach((card) => {
+        const active = card.dataset.provider === p;
+        card.classList.toggle('tab-active', active);
+        card.classList.toggle('border-slate-200', !active);
+      });
+      const sel = $('ai-model');
+      sel.innerHTML = PROVIDERS[p].models
+        .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
+        .join('');
+      if (PROVIDERS[p].models.some((m) => m.id === state.config.model)) {
+        sel.value = state.config.model;
+      } else {
+        state.config.model = PROVIDERS[p].models[0].id;
+        sel.value = state.config.model;
+      }
+      $('custom-model-wrap').classList.toggle('hidden', p !== 'openrouter');
+      $('ai-api-key').value = state.config.apiKey || '';
+      $('ai-custom-model').value = state.config.customModel || '';
+      $('active-provider-pill').textContent = PROVIDERS[p].label;
+      $('api-warning-banner').classList.toggle('hidden', Boolean((state.config.apiKey || '').trim()));
+    }
+
+    function syncGithubInputs() {
+      $('gh-token').value = state.gh.token || '';
+      $('gh-repo').value = state.gh.repo || '';
+      $('gh-branch').value = state.gh.branch || 'main';
+      $('gh-folder').value = state.gh.folder || 'xray_data';
+      $('gh-format').value = state.gh.format || 'both';
+      $('gh-use-sdr').checked = state.gh.useSdr !== false;
+      const ready = Boolean(state.gh.token && state.gh.repo && state.gh.repo.includes('/'));
+      const pill = $('gh-status-pill');
+      pill.textContent = ready ? 'Đã sẵn sàng' : 'Chưa cấu hình';
+      pill.className = ready
+        ? 'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+        : 'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600';
+      updateGitCmdPreview();
+      renderPushHistory();
+    }
+
+    async function downloadZipBundle() {
+      if (!hasXrayData()) return showToast('Chưa có dữ liệu X-Ray để nén.', 'warning');
+      const zip = new JSZip();
+      const slug = slugify(state.xray.book_title || state.book.title);
+      const folder = zip.folder(`${slug}.sdr`);
+      folder.file('xray_cache.json', getJsonString());
+      folder.file('xray_cache.lua', getLuaString());
+      folder.file('HUONG_DAN.txt', `Sao chép xray_cache.json và/hoặc xray_cache.lua vào thư mục .sdr nằm cạnh file sách trên máy đọc sách KOReader.\nTạo bởi X-Ray Local Builder.`);
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug}_xray_sdr.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Đã tải xuống gói .zip!', 'success');
+    }
+
+    // ---------- EVENT WIRING ----------
+    document.addEventListener('DOMContentLoaded', () => {
+      renderProviderSettings();
+      syncGithubInputs();
+
+      // Nav
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchView(btn.dataset.view));
+      });
+      document.querySelectorAll('.subtab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchSubtab(btn.dataset.subtab));
+      });
+
+      // Banner buttons
+      $('banner-load-demo').addEventListener('click', loadSampleBook);
+      $('banner-open-settings').addEventListener('click', () => switchView('settings'));
+
+      // Dropzone & Upload
+      const dz = $('dropzone');
+      dz.addEventListener('click', () => $('file-input').click());
+      dz.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dz.classList.add('border-indigo-500', 'bg-indigo-50');
+      });
+      dz.addEventListener('dragleave', () => dz.classList.remove('border-indigo-500', 'bg-indigo-50'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('border-indigo-500', 'bg-indigo-50');
+        handleFileUpload(e.dataTransfer.files?.[0]);
+      });
+      $('file-input').addEventListener('change', (e) => handleFileUpload(e.target.files?.[0]));
+
+      $('btn-load-sample').addEventListener('click', loadSampleBook);
+      $('btn-load-sample-biz').addEventListener('click', loadSampleBizBook);
+      $('btn-clear-book').addEventListener('click', () => {
+        state.book = { filename: '', title: '', author: '', fullText: '', chapters: [] };
+        $('file-input').value = '';
+        $('input-book-title').value = '';
+        $('input-book-author').value = '';
+        $('book-loaded-card').classList.add('hidden');
+        $('chapters-panel').classList.add('hidden');
+      });
+
+      $('btn-toggle-paste').addEventListener('click', () => {
+        $('paste-box').classList.toggle('hidden');
+      });
+      $('btn-use-pasted').addEventListener('click', () => {
+        const text = $('input-paste-text').value.trim();
+        if (text.length < 40) return showToast('Văn bản quá ngắn.', 'warning');
+        setLoadedBook({
+          filename: 'van_ban_dan.txt',
+          title: $('input-book-title').value.trim() || 'Văn bản đã dán',
+          author: $('input-book-author').value.trim(),
+          chapters: splitIntoPseudoChapters(text),
+          fullText: text
+        });
+        showToast('Đã nạp văn bản!', 'success');
+      });
+
+      // Run / Stop AI
+      $('btn-start-process').addEventListener('click', startProcessing);
+      $('btn-stop-process').addEventListener('click', () => { state.abortFlag = true; });
+
+      // Quick card actions
+      $('btn-quick-editor').addEventListener('click', () => switchView('editor'));
+      $('btn-quick-push').addEventListener('click', pushToGitHub);
+      $('btn-quick-dl-json').addEventListener('click', () => downloadFile('xray_cache.json', getJsonString(), 'application/json;charset=utf-8'));
+      $('btn-quick-dl-lua').addEventListener('click', () => downloadFile('xray_cache.lua', getLuaString(), 'text/plain;charset=utf-8'));
+
+      // Editor top bar
+      $('btn-editor-dl-json').addEventListener('click', () => downloadFile('xray_cache.json', getJsonString(), 'application/json;charset=utf-8'));
+      $('btn-editor-dl-lua').addEventListener('click', () => downloadFile('xray_cache.lua', getLuaString(), 'text/plain;charset=utf-8'));
+      $('btn-enrich-wiki-now').addEventListener('click', () => enrichWithWikipedia(parseInt($('opt-wiki-limit')?.value, 10) || 10, false));
+      $('btn-enrich-search-now').addEventListener('click', () => {
+        enrichWithGeminiSearch(false).catch((err) => showToast(err.message, 'error'));
+      });
+      $('btn-editor-dl-zip').addEventListener('click', downloadZipBundle);
+      $('btn-editor-push').addEventListener('click', pushToGitHub);
+
+      // Summary / themes live edit
+      $('edit-summary').addEventListener('input', (e) => {
+        state.xray.summary = e.target.value;
+        if (state.subtab === 'raw') renderRawPreview();
+      });
+      $('edit-themes').addEventListener('input', (e) => {
+        state.xray.themes = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+        if (state.subtab === 'raw') renderRawPreview();
+      });
+      $('search-characters').addEventListener('input', renderEditor);
+
+      // Add item buttons
+      $('btn-add-character').addEventListener('click', () => openModal('characters', -1));
+      $('btn-add-location').addEventListener('click', () => openModal('locations', -1));
+      $('btn-add-event').addEventListener('click', () => openModal('timeline', -1));
+      $('btn-add-lesson').addEventListener('click', () => openModal('lessons', -1));
+      $('btn-add-term').addEventListener('click', () => openModal('terms', -1));
+      $('btn-add-model').addEventListener('click', () => openModal('business_models', -1));
+      $('btn-add-action').addEventListener('click', () => openModal('action_items', -1));
+
+      // Delegated edit/delete inside editor
+      $('view-editor').addEventListener('click', (e) => {
+        const editBtn = e.target.closest('[data-edit]');
+        if (editBtn) {
+          const [type, idx] = editBtn.dataset.edit.split(':');
+          openModal(type, parseInt(idx, 10));
+          return;
+        }
+        const delBtn = e.target.closest('[data-del]');
+        if (delBtn) {
+          const [type, idx] = delBtn.dataset.del.split(':');
+          state.xray[type].splice(parseInt(idx, 10), 1);
+          updateBadgesAndQuickCard();
+          renderEditor();
+          showToast('Đã xóa mục.', 'info');
+        }
+      });
+
+      // Modal buttons
+      $('modal-close').addEventListener('click', () => $('item-modal').classList.add('hidden'));
+      $('modal-cancel').addEventListener('click', () => $('item-modal').classList.add('hidden'));
+      $('modal-save').addEventListener('click', saveModal);
+
+      // Raw toggle & copy
+      $('btn-raw-json').addEventListener('click', () => {
+        state.rawMode = 'json';
+        $('btn-raw-json').className = 'px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm';
+        $('btn-raw-lua').className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900';
+        renderRawPreview();
+      });
+      $('btn-raw-lua').addEventListener('click', () => {
+        state.rawMode = 'lua';
+        $('btn-raw-lua').className = 'px-3 py-1 rounded-md text-xs font-medium bg-white text-slate-900 shadow-sm';
+        $('btn-raw-json').className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900';
+        renderRawPreview();
+      });
+      $('btn-copy-raw').addEventListener('click', async () => {
+        const ok = await copyText(state.rawMode === 'json' ? getJsonString() : getLuaString());
+        showToast(ok ? 'Đã sao chép mã nguồn!' : 'Không thể sao chép tự động.', ok ? 'success' : 'error');
+      });
+
+      // GitHub Config
+      $('btn-save-gh').addEventListener('click', () => {
+        state.gh = {
+          token: $('gh-token').value.trim(),
+          repo: $('gh-repo').value.trim(),
+          branch: $('gh-branch').value.trim() || 'main',
+          folder: $('gh-folder').value.trim() || 'xray_data',
+          format: $('gh-format').value,
+          useSdr: $('gh-use-sdr').checked
+        };
+        Storage.set('xray_gh_config', state.gh);
+        syncGithubInputs();
+        showToast('Đã lưu cấu hình GitHub!', 'success');
+      });
+      $('btn-test-gh').addEventListener('click', async () => {
+        const token = $('gh-token').value.trim();
+        const repo = $('gh-repo').value.trim();
+        if (!token || !repo) return showToast('Nhập Token và repo trước khi kiểm tra.', 'warning');
+        state.gh.token = token;
+        try {
+          const data = await githubRequest(`/repos/${repo}`);
+          showToast(`Kết nối thành công tới repo "${data.full_name}"!`, 'success');
+        } catch (err) {
+          showToast(`Không kết nối được: ${err.message}`, 'error');
+        }
+      });
+      $('btn-push-now').addEventListener('click', () => {
+        state.gh = {
+          token: $('gh-token').value.trim(),
+          repo: $('gh-repo').value.trim(),
+          branch: $('gh-branch').value.trim() || 'main',
+          folder: $('gh-folder').value.trim() || 'xray_data',
+          format: $('gh-format').value,
+          useSdr: $('gh-use-sdr').checked
+        };
+        Storage.set('xray_gh_config', state.gh);
+        pushToGitHub();
+      });
+      $('btn-copy-git-cmd').addEventListener('click', async () => {
+        const ok = await copyText($('git-cmd-preview').textContent);
+        showToast(ok ? 'Đã sao chép lệnh git!' : 'Không thể sao chép.', ok ? 'success' : 'error');
+      });
+
+      // AI Provider Settings
+      document.querySelectorAll('.provider-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          state.config.provider = card.dataset.provider;
+          state.config.model = PROVIDERS[state.config.provider].models[0].id;
+          renderProviderSettings();
+        });
+      });
+      $('btn-save-ai').addEventListener('click', () => {
+        state.config.apiKey = $('ai-api-key').value.trim();
+        state.config.model = $('ai-model').value;
+        state.config.customModel = $('ai-custom-model').value.trim();
+        Storage.set('xray_ai_config', state.config);
+        renderProviderSettings();
+        showToast('Đã lưu cấu hình API AI!', 'success');
+      });
+      $('btn-test-ai').addEventListener('click', async () => {
+        state.config.apiKey = $('ai-api-key').value.trim();
+        state.config.model = $('ai-model').value;
+        state.config.customModel = $('ai-custom-model').value.trim();
+        Storage.set('xray_ai_config', state.config);
+        if (!state.config.apiKey) return showToast('Vui lòng nhập API key trước.', 'warning');
+        showToast('Đang kiểm tra kết nối AI...', 'info');
+        try {
+          const out = await callLLM('Return ONLY valid JSON: {"status": "ok"}', 'Say ok.');
+          safeParseJson(out);
+          showToast('Kết nối API thành công!', 'success');
+        } catch (err) {
+          showToast(`Lỗi API: ${err.message}`, 'error');
+        }
+      });
+
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
